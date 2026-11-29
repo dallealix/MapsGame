@@ -15,8 +15,8 @@ namespace MapsGame.EditorTools
             var glass = MaterialLibrary.Get("Voiture_Vitres", new Color(0.08f, 0.1f, 0.12f), 0.95f);
             var tyre = MaterialLibrary.Get("Voiture_Pneu", new Color(0.06f, 0.06f, 0.06f), 0.1f);
             var rim = MaterialLibrary.Get("Voiture_Jante", new Color(0.7f, 0.7f, 0.72f), 0.8f, 0.9f);
-            var lights = MaterialLibrary.Get("Voiture_Phares", new Color(1f, 0.95f, 0.8f), 0.9f);
-            var rear = MaterialLibrary.Get("Voiture_Feux", new Color(0.7f, 0.02f, 0.02f), 0.9f);
+            var lights = MaterialLibrary.Emissive("Voiture_Phares", new Color(1f, 0.95f, 0.8f), Color.black);
+            var rear = MaterialLibrary.Emissive("Voiture_Feux", new Color(0.7f, 0.02f, 0.02f), Color.black);
 
             var root = new GameObject("Voiture");
             var rb = root.AddComponent<Rigidbody>();
@@ -35,12 +35,19 @@ namespace MapsGame.EditorTools
             Box(bodyRoot, "Caisse", new Vector3(0f, 0.62f, 0f), new Vector3(1.8f, 0.55f, 4.2f), paint);
             Box(bodyRoot, "Habitacle", new Vector3(0f, 1.12f, -0.25f), new Vector3(1.6f, 0.5f, 2.2f), glass);
             Box(bodyRoot, "Toit", new Vector3(0f, 1.38f, -0.3f), new Vector3(1.55f, 0.06f, 1.9f), paint);
-            Box(bodyRoot, "Phare G", new Vector3(-0.62f, 0.7f, 2.1f), new Vector3(0.36f, 0.14f, 0.04f), lights);
-            Box(bodyRoot, "Phare D", new Vector3(0.62f, 0.7f, 2.1f), new Vector3(0.36f, 0.14f, 0.04f), lights);
-            Box(bodyRoot, "Feu G", new Vector3(-0.65f, 0.72f, -2.1f), new Vector3(0.32f, 0.12f, 0.04f), rear);
-            Box(bodyRoot, "Feu D", new Vector3(0.65f, 0.72f, -2.1f), new Vector3(0.32f, 0.12f, 0.04f), rear);
+            var phareG = Box(bodyRoot, "Phare G", new Vector3(-0.62f, 0.7f, 2.1f), new Vector3(0.36f, 0.14f, 0.04f), lights);
+            var phareD = Box(bodyRoot, "Phare D", new Vector3(0.62f, 0.7f, 2.1f), new Vector3(0.36f, 0.14f, 0.04f), lights);
+            var feuG = Box(bodyRoot, "Feu G", new Vector3(-0.65f, 0.72f, -2.1f), new Vector3(0.32f, 0.12f, 0.04f), rear);
+            var feuD = Box(bodyRoot, "Feu D", new Vector3(0.65f, 0.72f, -2.1f), new Vector3(0.32f, 0.12f, 0.04f), rear);
 
             var ctrl = root.AddComponent<CarController>();
+            ctrl.frontLamps = new Renderer[] { phareG, phareD };
+            ctrl.rearLamps = new Renderer[] { feuG, feuD };
+            ctrl.headlights = new[]
+            {
+                Headlight(root.transform, "Faisceau G", new Vector3(-0.62f, 0.72f, 2.2f)),
+                Headlight(root.transform, "Faisceau D", new Vector3(0.62f, 0.72f, 2.2f)),
+            };
             var wheelsRoot = new GameObject("Roues").transform;
             wheelsRoot.SetParent(root.transform, false);
             ctrl.frontLeft = Wheel(wheelsRoot, "AV G", new Vector3(-0.8f, 0.48f, 1.35f), tyre, rim, out ctrl.frontLeftVisual);
@@ -55,7 +62,25 @@ namespace MapsGame.EditorTools
             return root; // instance dans la scène, reliée au prefab
         }
 
-        static void Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
+        static Light Headlight(Transform parent, string name, Vector3 pos)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(6f, 0f, 0f);
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.range = 60f;
+            l.spotAngle = 62f;
+            l.innerSpotAngle = 30f;
+            l.intensity = 90f;
+            l.color = new Color(1f, 0.95f, 0.85f);
+            l.shadows = LightShadows.None;
+            l.enabled = false;
+            return l;
+        }
+
+        static Renderer Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
@@ -63,7 +88,9 @@ namespace MapsGame.EditorTools
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
             go.transform.localScale = size;
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            return r;
         }
 
         static WheelCollider Wheel(Transform parent, string name, Vector3 pos, Material tyre, Material rim, out Transform visual)

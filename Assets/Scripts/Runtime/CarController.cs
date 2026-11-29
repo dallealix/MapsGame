@@ -41,7 +41,18 @@ namespace MapsGame
         public float antiRollStiffness = 6000f;
         public float downforce = 40f;
 
+        [Header("Éclairage")]
+        public Light[] headlights;
+        public Renderer[] frontLamps;
+        public Renderer[] rearLamps;
+        public Color headlightGlow = new Color(1f, 0.92f, 0.75f) * 4f;
+        public Color tailGlow = new Color(1f, 0.05f, 0.02f) * 1.5f;
+        public Color brakeGlow = new Color(1f, 0.05f, 0.02f) * 6f;
+
         Rigidbody body;
+        bool lightsOn, autoLights, manualOverride;
+        int lampState = -1;
+        MaterialPropertyBlock mpb;
         float steerInput;
         float throttleInput;
         float brakeInput;
@@ -59,6 +70,8 @@ namespace MapsGame
             body.centerOfMass = centerOfMass;
             frontLeft.ConfigureVehicleSubsteps(5f, 12, 15);
             rearSidewaysBase = rearLeft.sidewaysFriction;
+            EnableEmission(frontLamps);
+            EnableEmission(rearLamps);
             spawnPosition = transform.position;
             spawnRotation = transform.rotation;
         }
@@ -97,6 +110,48 @@ namespace MapsGame
 
             if (kb.rKey.wasPressedThisFrame) ResetCar();
             if (kb.backspaceKey.wasPressedThisFrame) Respawn();
+            if (kb.lKey.wasPressedThisFrame) { manualOverride = true; lightsOn = !lightsOn; }
+        }
+
+        void LateUpdate() => UpdateLamps();
+
+        /// <summary>Allumage automatique des phares (appelé par le cycle jour/nuit). La touche L reprend la main.</summary>
+        public void SetAutoLights(bool on)
+        {
+            if (on != autoLights) manualOverride = false; // un changement jour/nuit rend la main à l'automatique
+            autoLights = on;
+            if (!manualOverride) lightsOn = on;
+        }
+
+        void UpdateLamps()
+        {
+            bool braking = brakeInput > 0f && ForwardSpeed > 0.5f || handbrake;
+            int state = (lightsOn ? 1 : 0) | (braking ? 2 : 0);
+            if (state == lampState) return;
+            lampState = state;
+            if (mpb == null) mpb = new MaterialPropertyBlock();
+            if (headlights != null) foreach (var l in headlights) if (l != null) l.enabled = lightsOn;
+            SetGlow(frontLamps, lightsOn ? headlightGlow : Color.black);
+            SetGlow(rearLamps, braking ? brakeGlow : lightsOn ? tailGlow : Color.black);
+        }
+
+        static void EnableEmission(Renderer[] renderers)
+        {
+            if (renderers == null) return;
+            foreach (var r in renderers)
+                if (r != null) r.material.EnableKeyword("_EMISSION"); // instance propre à la voiture
+        }
+
+        void SetGlow(Renderer[] renderers, Color c)
+        {
+            if (renderers == null) return;
+            foreach (var r in renderers)
+            {
+                if (r == null) continue;
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_EmissionColor", c);
+                r.SetPropertyBlock(mpb);
+            }
         }
 
         void FixedUpdate()
@@ -188,7 +243,7 @@ namespace MapsGame
         /// <summary>Renvoie la voiture au point de départ.</summary>
         public void Respawn() => Teleport(spawnPosition, spawnRotation);
 
-        void Teleport(Vector3 position, Quaternion rotation)
+        public void Teleport(Vector3 position, Quaternion rotation)
         {
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;

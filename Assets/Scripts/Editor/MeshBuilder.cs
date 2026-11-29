@@ -98,6 +98,72 @@ namespace MapsGame.EditorTools
         }
 
         public static void ClearCache() => cache.Clear();
+
+        /// <summary>Applique (ou réapplique) des textures procédurales à un matériau URP Lit.</summary>
+        public static Material Textured(string name, TextureFactory.Set set, float smoothness, float normalScale = 1f)
+        {
+            var m = Get(name, Color.white, smoothness);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetTexture("_BaseMap", set.Albedo);
+            m.SetTexture("_MainTex", set.Albedo);
+            m.SetFloat("_Smoothness", smoothness);
+            // La brillance vient du canal alpha de l'albedo (vitres, pavés mouillés…)
+            m.SetFloat("_SmoothnessTextureChannel", 1f);
+            m.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+            if (set.Normal != null)
+            {
+                m.SetTexture("_BumpMap", set.Normal);
+                m.SetFloat("_BumpScale", normalScale);
+                m.EnableKeyword("_NORMALMAP");
+            }
+            if (set.Emission != null)
+            {
+                m.SetTexture("_EmissionMap", set.Emission);
+                m.SetColor("_EmissionColor", Color.black); // allumé la nuit par DayNightCycle
+                m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>Matériau émissif simple (lampes, balises).</summary>
+        public static Material Emissive(string name, Color color, Color emission)
+        {
+            var m = Get(name, color, 0.5f);
+            m.SetColor("_BaseColor", color);
+            m.SetColor("_EmissionColor", emission);
+            m.EnableKeyword("_EMISSION");
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>Matériau transparent non éclairé (balises de mission).</summary>
+        public static Material TransparentUnlit(string name, Color color)
+        {
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "Materials");
+            string path = $"{Folder}/{name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetFloat("_Cull", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            EditorUtility.SetDirty(m);
+            cache[name] = m;
+            return m;
+        }
     }
 
     public static class GeneratedAssets

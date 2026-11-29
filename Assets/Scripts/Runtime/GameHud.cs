@@ -43,8 +43,11 @@ namespace MapsGame
                     "Espace  frein à main\n" +
                     "R  remettre sur les roues\n" +
                     "Retour arrière  revenir au départ\n" +
+                    "Tab  missions\n" +
+                    "L  phares · M  grande carte\n" +
+                    "T  accélérer le temps · N  jour / nuit\n" +
                     "H  masquer l'aide";
-                Shadowed(new Rect(16, 12, 320, 160), help, textStyle);
+                Shadowed(new Rect(16, 12, 360, 230), help, textStyle);
             }
 
             Shadowed(new Rect(12, Screen.height - 26, 700, 22),

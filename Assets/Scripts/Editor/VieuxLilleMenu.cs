@@ -6,6 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 namespace MapsGame.EditorTools
@@ -93,59 +94,203 @@ namespace MapsGame.EditorTools
             BuildScene();
         }
 
-        /// <summary>Crée la scène complète : ville, voiture, caméra, lumière, HUD. Utilisable sans interface.</summary>
-        public static string BuildScene()
+        /// <summary>Crée la scène complète : ville, voiture, caméra, jour/nuit, missions, minicarte. Utilisable sans interface.</summary>
+        public static string BuildScene() => BuildScene(false);
+
+        [MenuItem("MapsGame/Construire la scène (régénérer aussi les textures)", priority = 22)]
+        public static void BuildSceneWithTextures()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            BuildScene(true);
+        }
+
+        public static string BuildScene(bool regenerateTextures)
         {
             if (!File.Exists(GeneratedAssets.DataPath(CityGenerator.OsmFile))) DownloadData();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
             var city = new GameObject("VieuxLille");
-            var spawn = CityGenerator.Generate(city.transform, out var stats);
+            var result = CityGenerator.Generate(city.transform, regenerateTextures);
+            var spawn = result.Spawn;
 
-            var car = CarBuilder.Build();
-            car.transform.SetPositionAndRotation(spawn.Position, spawn.Rotation);
-
-            var cam = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).FirstOrDefault();
-            if (cam != null)
-            {
-                cam.nearClipPlane = 0.2f;
-                cam.farClipPlane = 2500f;
-                cam.fieldOfView = 60f;
-                var follow = cam.gameObject.AddComponent<CarFollowCamera>();
-                follow.target = car.transform;
-                cam.transform.position = spawn.Position + spawn.Rotation * new Vector3(0f, 2.4f, -6.5f);
-                cam.transform.LookAt(spawn.Position + Vector3.up);
-            }
-
-            var sun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
-            if (sun != null)
-            {
-                sun.name = "Soleil";
-                sun.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
-                sun.intensity = 1.6f;
-                sun.color = new Color(1f, 0.96f, 0.9f);
-                sun.shadows = LightShadows.Soft;
-            }
-
+            // Ciel, soleil, brouillard
+            var sun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None).First(l => l.type == LightType.Directional);
+            sun.name = "Soleil";
+            sun.shadows = LightShadows.Soft;
+            var sky = SkyMaterial();
+            RenderSettings.skybox = sky;
+            RenderSettings.sun = sun;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = 0.0007f;
-            RenderSettings.fogColor = new Color(0.72f, 0.77f, 0.83f);
-            RenderSettings.ambientMode = AmbientMode.Skybox;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+            {
+                urp.shadowDistance = 150f;
+                EditorUtility.SetDirty(urp);
+            }
 
-            var hud = new GameObject("HUD").AddComponent<GameHud>();
-            hud.car = car.GetComponent<CarController>();
+            var map = BakeMinimap(sun, out var mapMin, out var mapSize);
+
+            var car = CarBuilder.Build();
+            car.transform.SetPositionAndRotation(spawn.Position, spawn.Rotation);
+            var ctrl = car.GetComponent<CarController>();
+
+            var cam = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).First();
+            cam.nearClipPlane = 0.2f;
+            cam.farClipPlane = 2500f;
+            cam.fieldOfView = 60f;
+            var camData = cam.GetUniversalAdditionalCameraData();
+            camData.renderPostProcessing = true;
+            camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            var follow = cam.gameObject.AddComponent<CarFollowCamera>();
+            follow.target = car.transform;
+            cam.transform.position = spawn.Position + spawn.Rotation * new Vector3(0f, 2.4f, -6.5f);
+            cam.transform.LookAt(spawn.Position + Vector3.up);
+
+            var volume = new GameObject("Post-traitement").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = PostProcessProfile();
+
+            var lightsGo = new GameObject("Eclairage public");
+            var pool = lightsGo.AddComponent<StreetLightPool>();
+            pool.lampPositions = result.LampPositions.ToArray();
+
+            var cycle = sun.gameObject.AddComponent<DayNightCycle>();
+            cycle.sun = sun;
+            cycle.windowMaterials = result.WindowMaterials.ToArray();
+            cycle.lampMaterial = result.LampMaterial;
+            cycle.car = ctrl;
+            cycle.streetLights = pool;
+            cycle.timeOfDay = 10f;
+
+            var hudGo = new GameObject("HUD");
+            hudGo.AddComponent<GameHud>().car = ctrl;
+            var missions = hudGo.AddComponent<MissionManager>();
+            missions.car = ctrl;
+            missions.places = result.Places.ToArray();
+            missions.beaconMaterial = MaterialLibrary.TransparentUnlit("Balise_Mission", new Color(1f, 0.8f, 0.1f, 0.28f));
+            var minimap = hudGo.AddComponent<Minimap>();
+            minimap.mapTexture = map;
+            minimap.worldMin = mapMin;
+            minimap.worldSize = mapSize;
+            minimap.car = ctrl;
+            minimap.missions = missions;
 
             Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes"));
             EditorSceneManager.SaveScene(scene, ScenePath);
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
+            AssetDatabase.SaveAssets();
 
-            string msg = $"[MapsGame] Scène Vieux-Lille construite : {stats}";
+            string msg = $"[MapsGame] Scène Vieux-Lille construite : {result.Stats}";
             Debug.Log(msg);
             return msg;
+        }
+
+        static Material SkyMaterial()
+        {
+            const string path = MaterialLibrary.Folder + "/Ciel.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Skybox/Procedural")) { name = "Ciel" };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetFloat("_SunDisk", 2f);
+            m.SetFloat("_SunSize", 0.035f);
+            m.SetFloat("_SunSizeConvergence", 6f);
+            m.SetFloat("_AtmosphereThickness", 1.0f);
+            m.SetColor("_SkyTint", new Color(0.5f, 0.52f, 0.56f));
+            m.SetColor("_GroundColor", new Color(0.37f, 0.35f, 0.33f));
+            m.SetFloat("_Exposure", 1.25f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static VolumeProfile PostProcessProfile()
+        {
+            const string path = "Assets/Settings/VieuxLille_PostProcess.asset";
+            AssetDatabase.DeleteAsset(path);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+
+            var bloom = profile.Add<Bloom>(true);
+            bloom.threshold.Override(1.0f);
+            bloom.intensity.Override(0.6f);
+            bloom.scatter.Override(0.65f);
+            var tone = profile.Add<Tonemapping>(true);
+            tone.mode.Override(TonemappingMode.ACES);
+            var color = profile.Add<ColorAdjustments>(true);
+            color.postExposure.Override(0.15f);
+            color.contrast.Override(8f);
+            color.saturation.Override(6f);
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.Override(0.2f);
+            vignette.smoothness.Override(0.45f);
+            foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+            return profile;
+        }
+
+        /// <summary>Vue aérienne orthographique de toute la zone, en plein jour, pour la minicarte.</summary>
+        static Texture2D BakeMinimap(Light sun, out Vector2 worldMin, out float worldSize)
+        {
+            var b = GeoProjection.LocalBounds;
+            worldSize = Mathf.Max(b.width, b.height) + 160f;
+            worldMin = b.center - Vector2.one * (worldSize * 0.5f);
+
+            var oldRot = sun.transform.rotation;
+            float oldIntensity = sun.intensity;
+            bool oldFog = RenderSettings.fog;
+            sun.transform.rotation = Quaternion.Euler(65f, -35f, 0f);
+            sun.intensity = 1.6f;
+            RenderSettings.fog = false;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.66f, 0.82f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.62f, 0.6f);
+            RenderSettings.ambientGroundColor = new Color(0.32f, 0.29f, 0.26f);
+
+            var go = new GameObject("Minimap Bake");
+            var cam = go.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = worldSize * 0.5f;
+            cam.transform.position = new Vector3(b.center.x, 600f, b.center.y);
+            cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            cam.nearClipPlane = 1f;
+            cam.farClipPlane = 1000f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.5f, 0.5f, 0.5f);
+            const int size = 2048;
+            var rt = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(size, size, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            Object.DestroyImmediate(go);
+            Object.DestroyImmediate(rt);
+
+            sun.transform.rotation = oldRot;
+            sun.intensity = oldIntensity;
+            RenderSettings.fog = oldFog;
+
+            if (!AssetDatabase.IsValidFolder(TextureFactory.Folder)) AssetDatabase.CreateFolder("Assets", "Textures");
+            const string path = TextureFactory.Folder + "/Minicarte.png";
+            File.WriteAllBytes(Path.Combine(Directory.GetParent(Application.dataPath).FullName, path), tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            imp.wrapMode = TextureWrapMode.Clamp;
+            imp.maxTextureSize = 2048;
+            imp.mipmapEnabled = false;
+            imp.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
         [MenuItem("MapsGame/Régénérer la ville uniquement", priority = 21)]
@@ -154,9 +299,9 @@ namespace MapsGame.EditorTools
             var old = GameObject.Find("VieuxLille");
             if (old != null) Object.DestroyImmediate(old);
             var city = new GameObject("VieuxLille");
-            CityGenerator.Generate(city.transform, out var stats);
+            var result = CityGenerator.Generate(city.transform);
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-            Debug.Log($"[MapsGame] Ville régénérée : {stats}");
+            Debug.Log($"[MapsGame] Ville régénérée : {result.Stats}");
         }
     }
 }
