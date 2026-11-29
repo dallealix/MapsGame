@@ -61,6 +61,7 @@ namespace MapsGame
         Quaternion spawnRotation;
         WheelFrictionCurve rearSidewaysBase;
 
+        public bool IsGrounded => (frontLeft != null && frontLeft.isGrounded) || (rearLeft != null && rearLeft.isGrounded) || (rearRight != null && rearRight.isGrounded);
         public float SpeedKmh => body != null ? body.linearVelocity.magnitude * 3.6f : 0f;
         public float ForwardSpeed => body != null ? Vector3.Dot(body.linearVelocity, transform.forward) : 0f;
 

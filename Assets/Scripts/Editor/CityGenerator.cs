@@ -12,20 +12,23 @@ namespace MapsGame.EditorTools
         public Quaternion Rotation;
     }
 
-    /// <summary>Résultat de la génération, utilisé pour câbler la scène (éclairage, missions).</summary>
+    /// <summary>Résultat de la génération, utilisé pour câbler la scène (éclairage, missions, eau).</summary>
     public class CityResult
     {
         public SpawnPose Spawn;
         public List<Vector3> LampPositions = new List<Vector3>();
+        public List<Vector3> TunnelLights = new List<Vector3>();
         public List<MissionPlace> Places = new List<MissionPlace>();
+        public List<WaterArea> Water = new List<WaterArea>();
         public List<Material> WindowMaterials = new List<Material>();
         public Material LampMaterial;
         public CityGenerator.Stats Stats = new CityGenerator.Stats();
     }
 
     /// <summary>
-    /// Génère le Vieux-Lille à partir des données OSM (rues, bâtiments, sols, arbres, lampadaires)
-    /// et des hauteurs IGN (gouttière et faîtage). Les maillages sont regroupés par tuiles de 250 m.
+    /// Génère le Vieux-Lille à partir des données OSM (rues, ponts, souterrains, bâtiments, sols, arbres,
+    /// lampadaires), des hauteurs de bâtiments IGN et du relief IGN RGE ALTI.
+    /// Les maillages sont regroupés par tuiles de 250 m.
     /// </summary>
     public static class CityGenerator
     {
@@ -33,8 +36,16 @@ namespace MapsGame.EditorTools
         public const string IgnFile = "ign_batiments.json";
 
         const float ChunkSize = 250f;
-        public const float RoadLevel = 0.08f; // niveau du sol physique (dessus du collider)
+        public const float RoadLevel = 0.08f; // hauteur du collider du sol au-dessus du relief
         const float PassageClearance = 3.4f;
+        const float SurfaceLift = 0.015f;     // marge entre le relief et les revêtements posés dessus
+
+        // Souterrains
+        const float TunnelClearance = 3.2f;   // hauteur libre sous plafond
+        const float TunnelCover = 3.6f;       // profondeur à partir de laquelle le tunnel est couvert
+        const float TunnelMaxDepth = 4.8f;
+        const float TunnelRampSlope = 0.14f;  // pente des trémies (14 %)
+        const float TunnelWall = 0.4f;
 
         const string LayerGround = "Sol";
         const string LayerAreas = "Places et sols";
@@ -46,9 +57,11 @@ namespace MapsGame.EditorTools
         const string LayerTrunks = "Arbres troncs";
         const string LayerLeaves = "Arbres feuillages";
         const string LayerLamps = "Lampadaires";
+        public const string LayerBridges = "Ponts";
+        const string LayerTunnels = "Souterrains";
 
-        static readonly HashSet<string> CollisionLayers = new HashSet<string> { LayerBuildings, LayerTrunks, LayerLamps };
-        static readonly HashSet<string> NoShadowLayers = new HashSet<string> { LayerGround, LayerAreas, LayerGreen, LayerWater, LayerRoads, LayerMarkings };
+        static readonly HashSet<string> CollisionLayers = new HashSet<string> { LayerBuildings, LayerTrunks, LayerLamps, LayerBridges, LayerTunnels };
+        static readonly HashSet<string> NoShadowLayers = new HashSet<string> { LayerAreas, LayerGreen, LayerWater, LayerRoads, LayerMarkings };
 
         /// <summary>Lieux connus du Vieux-Lille (nom OSM → nom affiché).</summary>
         static readonly (string osm, string label)[] Landmarks =
@@ -73,6 +86,7 @@ namespace MapsGame.EditorTools
         class Mats
         {
             public Material Ground, Asphalt, Sett, Paving, Grass, Water, Trunk, Leaves, Marking, LampPole, LampLight;
+            public Material Concrete, TunnelLight;
             public Material[] Walls;
             public float[] WallWeight;
             public Material RoofSlate, RoofTile, Stone, Soffit;
@@ -127,6 +141,8 @@ namespace MapsGame.EditorTools
                 LampPole = MaterialLibrary.Get("Lampadaire_Mat", new Color(0.08f, 0.12f, 0.10f), 0.45f, 0.6f);
                 LampLight = MaterialLibrary.Emissive("Lampadaire_Lumiere", new Color(0.9f, 0.88f, 0.8f), Color.black);
                 Soffit = MaterialLibrary.Get("Passage_Plafond", new Color(0.35f, 0.33f, 0.30f), 0.1f);
+                Concrete = MaterialLibrary.Get("Beton", new Color(0.55f, 0.54f, 0.52f), 0.15f);
+                TunnelLight = MaterialLibrary.Emissive("Tunnel_Lumiere", new Color(1f, 0.97f, 0.9f), new Color(1f, 0.93f, 0.8f) * 3f);
             }
 
             public Material WallFor(long id)
@@ -145,12 +161,18 @@ namespace MapsGame.EditorTools
         public class Stats
         {
             public int Buildings, BuildingsIgn, BuildingsOsmHeight, PitchedRoofs, Passages, Roads, Areas, Trees, Lamps, Places;
+            public int Bridges, Tunnels, WaterAreas;
+            public float MinHeight = float.MaxValue, MaxHeight = float.MinValue;
             public override string ToString() =>
                 $"{Buildings} bâtiments (hauteur IGN : {BuildingsIgn}, OSM : {BuildingsOsmHeight}, toits à pans : {PitchedRoofs}, passages : {Passages}), " +
-                $"{Roads} voies, {Areas} surfaces, {Trees} arbres, {Lamps} lampadaires, {Places} lieux de mission";
+                $"{Roads} voies, {Bridges} ponts, {Tunnels} voies souterraines, {Areas} surfaces, {WaterAreas} plans d'eau, {Trees} arbres, {Lamps} lampadaires, " +
+                $"{Places} lieux de mission, relief de {MinHeight:0.0} à {MaxHeight:0.0} m autour de la Grand'Place";
         }
 
         delegate MeshBuilder ChunkFn(string layer, Vector2 p);
+
+        static Heightmap hm;
+        static float H(Vector2 p) => hm.At(p);
 
         public static CityResult Generate(Transform root, bool regenerateTextures = false)
         {
@@ -161,6 +183,8 @@ namespace MapsGame.EditorTools
             {
                 var osm = OsmData.Load(GeneratedAssets.DataPath(OsmFile));
                 var ign = IgnData.Load(GeneratedAssets.DataPath(IgnFile));
+                hm = Heightmap.Load(GeneratedAssets.DataPath(Heightmap.File));
+                if (hm.IsFlat) Debug.LogWarning("[MapsGame] Relief IGN absent : sol plat. Menu MapsGame > Télécharger les données.");
 
                 MaterialLibrary.ClearCache();
                 var mats = new Mats(regenerateTextures);
@@ -176,10 +200,16 @@ namespace MapsGame.EditorTools
                     return b;
                 }
 
-                EditorUtility.DisplayProgressBar("Vieux-Lille", "Sols, places et espaces verts…", 0.35f);
-                BuildAreas(osm, mats, Chunk, stats);
-                EditorUtility.DisplayProgressBar("Vieux-Lille", "Rues et marquage…", 0.45f);
+                EditorUtility.DisplayProgressBar("Vieux-Lille", "Souterrains…", 0.3f);
+                trench.Clear();
+                var tunnels = PlanTunnels(osm, mats);
+                EditorUtility.DisplayProgressBar("Vieux-Lille", "Sols, places, eau…", 0.35f);
+                BuildAreas(osm, mats, Chunk, stats, result.Water);
+                EditorUtility.DisplayProgressBar("Vieux-Lille", "Rues et marquage…", 0.42f);
                 BuildRoads(osm, mats, Chunk, stats);
+                EditorUtility.DisplayProgressBar("Vieux-Lille", "Ponts et souterrains…", 0.48f);
+                BuildBridges(osm, mats, Chunk, stats);
+                BuildTunnels(tunnels, mats, Chunk, stats, result.TunnelLights);
                 EditorUtility.DisplayProgressBar("Vieux-Lille", "Bâtiments et toits…", 0.55f);
                 var footprints = new FootprintIndex();
                 BuildBuildings(osm, ign, mats, Chunk, stats, footprints);
@@ -189,11 +219,11 @@ namespace MapsGame.EditorTools
                 FindPlaces(osm, result.Places);
                 stats.Places = result.Places.Count;
 
-                EditorUtility.DisplayProgressBar("Vieux-Lille", "Enregistrement des maillages…", 0.85f);
+                EditorUtility.DisplayProgressBar("Vieux-Lille", "Relief et enregistrement des maillages…", 0.85f);
                 AssetDatabase.StartAssetEditing();
                 try
                 {
-                    BuildGround(root, mats);
+                    BuildTerrain(root, mats, stats);
                     EmitChunks(root, chunks);
                 }
                 finally
@@ -211,32 +241,187 @@ namespace MapsGame.EditorTools
             }
         }
 
-        // ------------------------------------------------------------------ Sol
+        // ------------------------------------------------------------------ Outils géométriques
 
-        static void BuildGround(Transform root, Mats mats)
+        static List<Vector2> Dedup(List<Vector2> raw)
+        {
+            var pts = new List<Vector2>(raw.Count);
+            foreach (var p in raw) if (pts.Count == 0 || (pts[pts.Count - 1] - p).sqrMagnitude > 0.0025f) pts.Add(p);
+            return pts;
+        }
+
+        /// <summary>Ajoute des points pour qu'aucun segment ne dépasse maxSeg (pour épouser le relief).</summary>
+        static List<Vector2> Densify(List<Vector2> pts, float maxSeg)
+        {
+            var res = new List<Vector2>(pts.Count * 2);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i > 0)
+                {
+                    var a = pts[i - 1]; var b = pts[i];
+                    int n = Mathf.CeilToInt(Vector2.Distance(a, b) / maxSeg);
+                    for (int k = 1; k < n; k++) res.Add(Vector2.Lerp(a, b, k / (float)n));
+                }
+                res.Add(pts[i]);
+            }
+            return res;
+        }
+
+        /// <summary>Vecteurs « à gauche » de la ligne, allongés aux angles (onglet) pour garder une largeur constante.</summary>
+        static Vector2[] MiterDirs(List<Vector2> pts)
+        {
+            int n = pts.Count;
+            var left = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 dirIn = i > 0 ? (pts[i] - pts[i - 1]).normalized : (pts[1] - pts[0]).normalized;
+                Vector2 dirOut = i < n - 1 ? (pts[i + 1] - pts[i]).normalized : dirIn;
+                var nIn = new Vector2(-dirIn.y, dirIn.x);
+                var nOut = new Vector2(-dirOut.y, dirOut.x);
+                var miter = nIn + nOut;
+                if (miter.sqrMagnitude < 1e-6f) miter = nIn; else miter.Normalize();
+                left[i] = miter / Mathf.Max(0.5f, Vector2.Dot(miter, nIn));
+            }
+            return left;
+        }
+
+        static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float t = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return Vector2.Distance(p, a + ab * t);
+        }
+
+        /// <summary>Quadrilatère p0-p1-p2-p3 (dans l'ordre du contour), orienté pour faire face à « facing ».</summary>
+        static void Quad(MeshBuilder b, Material m, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 facing, float uvScale = 4f)
+        {
+            var n = facing.normalized;
+            var cross = Vector3.Cross(p1 - p0, p2 - p0);
+            // UV : projection sur le plan du quad
+            var t = (p1 - p0).sqrMagnitude > 1e-6f ? (p1 - p0).normalized : Vector3.right;
+            var bt = Vector3.Cross(n, t);
+            Vector2 UV(Vector3 p) => new Vector2(Vector3.Dot(p, t), Vector3.Dot(p, bt)) / uvScale;
+            int i0 = b.Add(p0, n, UV(p0)), i1 = b.Add(p1, n, UV(p1)), i2 = b.Add(p2, n, UV(p2)), i3 = b.Add(p3, n, UV(p3));
+            if (Vector3.Dot(cross, n) >= 0f) { b.Tri(m, i0, i1, i2); b.Tri(m, i0, i2, i3); }
+            else { b.Tri(m, i0, i2, i1); b.Tri(m, i0, i3, i2); }
+        }
+
+        static void Box(MeshBuilder b, Material m, Vector3 center, Vector3 size, float yawDeg)
+        {
+            var rot = Quaternion.Euler(0f, yawDeg, 0f);
+            Vector3 C(float x, float y, float z) => center + rot * new Vector3(x * size.x * 0.5f, y * size.y * 0.5f, z * size.z * 0.5f);
+            var r = rot * Vector3.right; var u = Vector3.up; var f = rot * Vector3.forward;
+            Quad(b, m, C(1, -1, -1), C(1, -1, 1), C(1, 1, 1), C(1, 1, -1), r);
+            Quad(b, m, C(-1, -1, -1), C(-1, 1, -1), C(-1, 1, 1), C(-1, -1, 1), -r);
+            Quad(b, m, C(-1, 1, -1), C(1, 1, -1), C(1, 1, 1), C(-1, 1, 1), u);
+            Quad(b, m, C(-1, -1, -1), C(-1, -1, 1), C(1, -1, 1), C(1, -1, -1), -u);
+            Quad(b, m, C(-1, -1, 1), C(-1, 1, 1), C(1, 1, 1), C(1, -1, 1), f);
+            Quad(b, m, C(-1, -1, -1), C(1, -1, -1), C(1, 1, -1), C(-1, 1, -1), -f);
+        }
+
+        /// <summary>Découpe récursive des grands triangles (bissection du plus grand côté) pour épouser le relief.</summary>
+        static void Subdivide(List<Vector2> v, List<int> t, float maxEdge)
+        {
+            var cache = new Dictionary<long, int>();
+            float max2 = maxEdge * maxEdge;
+            int Mid(int a, int b)
+            {
+                long k = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                if (!cache.TryGetValue(k, out var m)) { m = v.Count; v.Add((v[a] + v[b]) * 0.5f); cache[k] = m; }
+                return m;
+            }
+            var stack = new List<int>(t);
+            t.Clear();
+            int guard = 0;
+            while (stack.Count >= 3 && guard++ < 4_000_000)
+            {
+                int c = stack[stack.Count - 1], bb = stack[stack.Count - 2], a = stack[stack.Count - 3];
+                stack.RemoveRange(stack.Count - 3, 3);
+                float ab = (v[a] - v[bb]).sqrMagnitude, bc = (v[bb] - v[c]).sqrMagnitude, ca = (v[c] - v[a]).sqrMagnitude;
+                float m = Mathf.Max(ab, Mathf.Max(bc, ca));
+                if (m <= max2) { t.Add(a); t.Add(bb); t.Add(c); continue; }
+                if (m == ab) { int x = Mid(a, bb); stack.AddRange(new[] { a, x, c, x, bb, c }); }
+                else if (m == bc) { int x = Mid(bb, c); stack.AddRange(new[] { a, bb, x, a, x, c }); }
+                else { int x = Mid(c, a); stack.AddRange(new[] { a, bb, x, x, bb, c }); }
+            }
+        }
+
+        // ------------------------------------------------------------------ Trémies (zones où le sol est ouvert)
+
+        static readonly List<(Vector2 a, Vector2 b, float r)> trench = new List<(Vector2, Vector2, float)>();
+        static Rect trenchBounds;
+
+        static void AddTrench(Vector2 a, Vector2 b, float r)
+        {
+            var seg = Rect.MinMaxRect(Mathf.Min(a.x, b.x) - r, Mathf.Min(a.y, b.y) - r, Mathf.Max(a.x, b.x) + r, Mathf.Max(a.y, b.y) + r);
+            trenchBounds = trench.Count == 0 ? seg : Rect.MinMaxRect(Mathf.Min(trenchBounds.xMin, seg.xMin), Mathf.Min(trenchBounds.yMin, seg.yMin),
+                Mathf.Max(trenchBounds.xMax, seg.xMax), Mathf.Max(trenchBounds.yMax, seg.yMax));
+            trench.Add((a, b, r));
+        }
+
+        static bool InTrench(Vector2 p)
+        {
+            if (trench.Count == 0 || !trenchBounds.Contains(p)) return false;
+            foreach (var s in trench) if (DistToSegment(p, s.a, s.b) < s.r) return true;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ Relief
+
+        static void BuildTerrain(Transform root, Mats mats, Stats stats)
         {
             var r = GeoProjection.LocalBounds;
-            const float margin = 400f;
+            const float margin = 400f, cell = 4f;
+            const int block = 62; // ~250 m par tuile
             var min = r.min - Vector2.one * margin;
             var max = r.max + Vector2.one * margin;
+            int nx = Mathf.CeilToInt((max.x - min.x) / cell), nz = Mathf.CeilToInt((max.y - min.y) / cell);
 
-            var b = new MeshBuilder();
-            var ring = new List<Vector2> { min, new Vector2(max.x, min.y), max, new Vector2(min.x, max.y) };
-            AddPolygon(b, mats.Ground, ring, null, 0f, TextureFactory.GroundTile);
-            var mesh = GeneratedAssets.Save(b.Build("Sol", out var m));
+            var parent = new GameObject(LayerGround).transform;
+            parent.SetParent(root, false);
 
-            var go = new GameObject(LayerGround);
-            go.transform.SetParent(root, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterials = m;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            var box = go.AddComponent<BoxCollider>();
-            var size = max - min;
-            var center = (min + max) * 0.5f;
-            box.center = new Vector3(center.x, RoadLevel - 0.5f, center.y);
-            box.size = new Vector3(size.x, 1f, size.y);
-            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            for (int bx = 0; bx * block < nx; bx++)
+            for (int bz = 0; bz * block < nz; bz++)
+            {
+                int i0 = bx * block, j0 = bz * block;
+                int i1 = Mathf.Min(nx, i0 + block), j1 = Mathf.Min(nz, j0 + block);
+                int w = i1 - i0 + 1;
+                var b = new MeshBuilder();
+                for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    var p = min + new Vector2(i * cell, j * cell);
+                    float h = H(p);
+                    if (r.Contains(p)) { stats.MinHeight = Mathf.Min(stats.MinHeight, h); stats.MaxHeight = Mathf.Max(stats.MaxHeight, h); }
+                    float dx = H(p + Vector2.right * cell) - H(p - Vector2.right * cell);
+                    float dz = H(p + Vector2.up * cell) - H(p - Vector2.up * cell);
+                    var n = new Vector3(-dx, 2f * cell, -dz).normalized;
+                    b.Add(new Vector3(p.x, h, p.y), n, p / TextureFactory.GroundTile);
+                }
+                for (int j = j0; j < j1; j++)
+                for (int i = i0; i < i1; i++)
+                {
+                    var c = min + new Vector2((i + 0.5f) * cell, (j + 0.5f) * cell);
+                    if (InTrench(c)) continue;
+                    int v00 = (j - j0) * w + (i - i0), v10 = v00 + 1, v01 = v00 + w, v11 = v01 + 1;
+                    b.Tri(mats.Ground, v00, v01, v10);
+                    b.Tri(mats.Ground, v10, v01, v11);
+                }
+                var mesh = GeneratedAssets.Save(b.Build($"Sol_{bx}_{bz}", out var m));
+                var go = new GameObject($"Sol {bx},{bz}");
+                go.transform.SetParent(parent, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = m;
+                mr.shadowCastingMode = ShadowCastingMode.On; // le sol fait de l'ombre dans les souterrains
+                GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+                // Collider légèrement au-dessus du relief, au niveau des chaussées
+                var col = new GameObject("Collider");
+                col.transform.SetParent(go.transform, false);
+                col.transform.localPosition = new Vector3(0f, RoadLevel, 0f);
+                col.AddComponent<MeshCollider>().sharedMesh = mesh;
+                GameObjectUtility.SetStaticEditorFlags(col, StaticEditorFlags.BatchingStatic);
+            }
         }
 
         // ------------------------------------------------------------------ Surfaces
@@ -265,25 +450,39 @@ namespace MapsGame.EditorTools
             return null;
         }
 
-        static void BuildAreas(OsmData osm, Mats m, ChunkFn chunk, Stats stats)
+        static void BuildAreas(OsmData osm, Mats m, ChunkFn chunk, Stats stats, List<WaterArea> water)
         {
+            void Area((Material mat, float y, string layer) c, List<Vector2> outer, List<List<Vector2>> holes)
+            {
+                float y = c.y + SurfaceLift;
+                AddPolygon(chunk(c.layer, outer[0]), c.mat, outer, holes, p => H(p) + y, TextureFactory.GroundTile, 6f, cutTrench: true);
+                stats.Areas++;
+                if (c.layer == LayerWater)
+                {
+                    float level = 0f;
+                    foreach (var p in outer) level += H(p);
+                    level = level / outer.Count + y;
+                    water.Add(new WaterArea
+                    {
+                        points = outer.ToArray(),
+                        level = level,
+                        bounds = Geo2D.BoundsOf(new List<List<Vector2>> { outer }),
+                    });
+                    stats.WaterAreas++;
+                }
+            }
+
             foreach (var w in osm.Ways)
             {
                 if (!w.IsClosed) continue;
                 var c = ClassifyArea(w, m);
-                if (c == null) continue;
-                AddPolygon(chunk(c.Value.layer, w.Points[0]), c.Value.mat, w.Points, null, c.Value.y, TextureFactory.GroundTile);
-                stats.Areas++;
+                if (c != null) Area(c.Value, w.Points, null);
             }
             foreach (var r in osm.Relations)
             {
                 var c = ClassifyArea(r, m);
                 if (c == null) continue;
-                foreach (var (outer, holes) in GroupRings(r))
-                {
-                    AddPolygon(chunk(c.Value.layer, outer[0]), c.Value.mat, outer, holes, c.Value.y, TextureFactory.GroundTile);
-                    stats.Areas++;
-                }
+                foreach (var (outer, holes) in GroupRings(r)) Area(c.Value, outer, holes);
             }
         }
 
@@ -302,18 +501,24 @@ namespace MapsGame.EditorTools
             return res;
         }
 
-        /// <summary>Polygone horizontal (vers le haut, ou vers le bas si faceDown).</summary>
-        static void AddPolygon(MeshBuilder b, Material mat, List<Vector2> outer, List<List<Vector2>> holes, float y, float uvScale, bool faceDown = false)
+        /// <summary>
+        /// Polygone horizontal (vers le haut, ou vers le bas si faceDown). La hauteur de chaque sommet
+        /// vient de height(p) ; maxEdge > 0 redécoupe les triangles pour suivre le relief.
+        /// </summary>
+        static void AddPolygon(MeshBuilder b, Material mat, List<Vector2> outer, List<List<Vector2>> holes,
+            Func<Vector2, float> height, float uvScale, float maxEdge = 0f, bool faceDown = false, bool cutTrench = false)
         {
             var verts = new List<Vector2>();
             var tris = new List<int>();
             if (!Geo2D.Triangulate(outer, holes, verts, tris)) return;
+            if (maxEdge > 0f) Subdivide(verts, tris, maxEdge);
 
             int start = b.VertexCount;
             var n = faceDown ? Vector3.down : Vector3.up;
-            foreach (var v in verts) b.Add(new Vector3(v.x, y, v.y), n, v / uvScale);
+            foreach (var v in verts) b.Add(new Vector3(v.x, height(v), v.y), n, v / uvScale);
             for (int i = 0; i < tris.Count; i += 3)
             {
+                if (cutTrench && InTrench((verts[tris[i]] + verts[tris[i + 1]] + verts[tris[i + 2]]) / 3f)) continue;
                 // triangles antihoraires en XZ -> inversés pour faire face vers +Y dans Unity
                 if (faceDown) b.Tri(mat, start + tris[i], start + tris[i + 1], start + tris[i + 2]);
                 else b.Tri(mat, start + tris[i], start + tris[i + 2], start + tris[i + 1]);
@@ -335,13 +540,26 @@ namespace MapsGame.EditorTools
             "unclassified", "residential", "living_street", "busway", "road"
         };
 
-        static bool IsPassage(OsmWay w) => w.Has("highway") && (w.Is("tunnel", "building_passage") || w.Is("covered", "yes"));
+        static int LayerOf(OsmElement e)
+        {
+            var t = e.Tag("layer");
+            return t != null && int.TryParse(t.Trim(), out var l) ? l : 0;
+        }
+
+        /// <summary>Voie qui passe sous un bâtiment, au niveau de la rue.</summary>
+        static bool IsPassage(OsmWay w) => w.Has("highway") &&
+            (w.Is("tunnel", "building_passage") || w.Is("covered", "yes") || (w.Is("tunnel", "yes") && LayerOf(w) >= 0));
+
+        /// <summary>Voie réellement souterraine (trémie, parking souterrain).</summary>
+        static bool IsUnderground(OsmWay w) => w.Has("highway") && w.Is("tunnel", "yes") && LayerOf(w) < 0;
+
+        static bool IsBridge(OsmWay w) => w.Has("highway") && w.Has("bridge") && !w.Is("bridge", "no");
 
         static RoadStyle? StyleFor(OsmWay w, Mats m)
         {
             string hw = w.Tag("highway");
             if (hw == null) return null;
-            if (w.Is("area", "yes") || w.Is("tunnel", "yes") || w.Is("indoor", "yes")) return null;
+            if (w.Is("area", "yes") || w.Is("indoor", "yes")) return null;
             if (hw == "elevator" || hw == "proposed" || hw == "construction" || hw == "platform" ||
                 hw == "bus_stop" || hw == "corridor" || hw == "raceway") return null;
 
@@ -386,40 +604,26 @@ namespace MapsGame.EditorTools
         {
             foreach (var w in osm.Ways)
             {
+                if (IsBridge(w) || IsUnderground(w)) continue;
                 var s = StyleFor(w, m);
                 if (s == null) continue;
-                AddRibbon(chunk(LayerRoads, w.Points[0]), s.Value.Mat, w.Points, s.Value.Width, s.Value.Y);
-                if (s.Value.CenterLine) AddDashes(chunk(LayerMarkings, w.Points[0]), m.Marking, w.Points, s.Value.Y + 0.006f);
+                var pts = Densify(Dedup(w.Points), 4f);
+                if (pts.Count < 2) continue;
+                float y = s.Value.Y + SurfaceLift;
+                AddRibbon(chunk(LayerRoads, pts[0]), s.Value.Mat, pts, s.Value.Width, (i, p) => H(p) + y, caps: true, cutTrench: true);
+                if (s.Value.CenterLine) AddDashes(chunk(LayerMarkings, pts[0]), m.Marking, pts, y + 0.006f);
                 stats.Roads++;
             }
         }
 
-        static List<Vector2> Dedup(List<Vector2> raw)
+        /// <summary>Ruban de chaussée ; height(i, p) donne la hauteur du bord au point p (indice i de la ligne).</summary>
+        static void AddRibbon(MeshBuilder b, Material mat, List<Vector2> pts, float width, Func<int, Vector2, float> height,
+            bool caps, bool cutTrench)
         {
-            var pts = new List<Vector2>(raw.Count);
-            foreach (var p in raw) if (pts.Count == 0 || (pts[pts.Count - 1] - p).sqrMagnitude > 0.0025f) pts.Add(p);
-            return pts;
-        }
-
-        static void AddRibbon(MeshBuilder b, Material mat, List<Vector2> raw, float width, float y)
-        {
-            var pts = Dedup(raw);
             if (pts.Count < 2) return;
-
             float hw = width * 0.5f;
             int n = pts.Count;
-            var left = new Vector2[n];
-            for (int i = 0; i < n; i++)
-            {
-                Vector2 dirIn = i > 0 ? (pts[i] - pts[i - 1]).normalized : (pts[1] - pts[0]).normalized;
-                Vector2 dirOut = i < n - 1 ? (pts[i + 1] - pts[i]).normalized : dirIn;
-                var nIn = new Vector2(-dirIn.y, dirIn.x);
-                var nOut = new Vector2(-dirOut.y, dirOut.x);
-                var miter = nIn + nOut;
-                if (miter.sqrMagnitude < 1e-6f) miter = nIn; else miter.Normalize();
-                float scale = 1f / Mathf.Max(0.5f, Vector2.Dot(miter, nIn));
-                left[i] = miter * hw * scale;
-            }
+            var left = MiterDirs(pts);
 
             // UV en mètres : la texture garde la même échelle quelle que soit la largeur de la rue
             float tile = TextureFactory.GroundTile;
@@ -428,11 +632,11 @@ namespace MapsGame.EditorTools
             for (int i = 0; i < n; i++)
             {
                 if (i > 0) dist += Vector2.Distance(pts[i], pts[i - 1]);
-                var pl = pts[i] + left[i];
-                var pr = pts[i] - left[i];
-                int l = b.Add(new Vector3(pl.x, y, pl.y), Vector3.up, new Vector2(0f, dist / tile));
-                int r = b.Add(new Vector3(pr.x, y, pr.y), Vector3.up, new Vector2(width / tile, dist / tile));
-                if (prevL >= 0)
+                var pl = pts[i] + left[i] * hw;
+                var pr = pts[i] - left[i] * hw;
+                int l = b.Add(new Vector3(pl.x, height(i, pl), pl.y), Vector3.up, new Vector2(0f, dist / tile));
+                int r = b.Add(new Vector3(pr.x, height(i, pr), pr.y), Vector3.up, new Vector2(width / tile, dist / tile));
+                if (prevL >= 0 && !(cutTrench && InTrench((pts[i] + pts[i - 1]) * 0.5f)))
                 {
                     b.Tri(mat, prevL, l, prevR);
                     b.Tri(mat, prevR, l, r);
@@ -440,6 +644,7 @@ namespace MapsGame.EditorTools
                 prevL = l; prevR = r;
             }
 
+            if (!caps) return;
             // Disques aux extrémités et aux virages serrés pour combler les carrefours
             for (int i = 0; i < n; i++)
             {
@@ -450,21 +655,25 @@ namespace MapsGame.EditorTools
                     var c = (pts[i + 1] - pts[i]).normalized;
                     cap = Vector2.Dot(a, c) < 0.87f; // > 30°
                 }
-                if (cap) AddDisc(b, mat, pts[i], hw, y - 0.002f);
+                if (cap && !(cutTrench && InTrench(pts[i])))
+                {
+                    int idx = i;
+                    AddDisc(b, mat, pts[i], hw, p => height(idx, p) - 0.002f);
+                }
             }
         }
 
-        static void AddDisc(MeshBuilder b, Material mat, Vector2 c, float radius, float y)
+        static void AddDisc(MeshBuilder b, Material mat, Vector2 c, float radius, Func<Vector2, float> height)
         {
             const int seg = 12;
             float tile = TextureFactory.GroundTile;
-            int center = b.Add(new Vector3(c.x, y, c.y), Vector3.up, c / tile);
+            int center = b.Add(new Vector3(c.x, height(c), c.y), Vector3.up, c / tile);
             int first = -1, prev = -1;
             for (int k = 0; k < seg; k++)
             {
                 float ang = k * Mathf.PI * 2f / seg;
                 var p = c + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * radius;
-                int idx = b.Add(new Vector3(p.x, y, p.y), Vector3.up, p / tile);
+                int idx = b.Add(new Vector3(p.x, height(p), p.y), Vector3.up, p / tile);
                 if (prev >= 0) b.Tri(mat, center, idx, prev);
                 else first = idx;
                 prev = idx;
@@ -473,10 +682,8 @@ namespace MapsGame.EditorTools
         }
 
         /// <summary>Ligne axiale discontinue : tirets de 3 m, intervalles de 5 m, loin des carrefours.</summary>
-        static void AddDashes(MeshBuilder b, Material mat, List<Vector2> raw, float y)
+        static void AddDashes(MeshBuilder b, Material mat, List<Vector2> pts, float y)
         {
-            var pts = Dedup(raw);
-            if (pts.Count < 2) return;
             float total = 0f;
             for (int i = 1; i < pts.Count; i++) total += Vector2.Distance(pts[i - 1], pts[i]);
             const float dash = 3f, gap = 5f, halfW = 0.06f, margin = 6f;
@@ -486,6 +693,7 @@ namespace MapsGame.EditorTools
             {
                 var a = pts[i - 1]; var c = pts[i];
                 float len = Vector2.Distance(a, c);
+                if (len < 1e-3f) continue;
                 var dir = (c - a) / len;
                 var side = new Vector2(-dir.y, dir.x) * halfW;
                 float start = Mathf.Ceil(travelled / (dash + gap)) * (dash + gap);
@@ -494,14 +702,246 @@ namespace MapsGame.EditorTools
                     float s0 = s - travelled, s1 = Mathf.Min(s0 + dash, len);
                     if (s < margin || s + dash > total - margin) continue;
                     var p0 = a + dir * s0; var p1 = a + dir * s1;
-                    int v0 = b.Add(new Vector3(p0.x + side.x, y, p0.y + side.y), Vector3.up, Vector2.zero);
-                    int v1 = b.Add(new Vector3(p0.x - side.x, y, p0.y - side.y), Vector3.up, Vector2.right);
-                    int v2 = b.Add(new Vector3(p1.x + side.x, y, p1.y + side.y), Vector3.up, Vector2.up);
-                    int v3 = b.Add(new Vector3(p1.x - side.x, y, p1.y - side.y), Vector3.up, Vector2.one);
+                    if (InTrench(p0) || InTrench(p1)) continue;
+                    float y0 = H(p0) + y, y1 = H(p1) + y;
+                    int v0 = b.Add(new Vector3(p0.x + side.x, y0, p0.y + side.y), Vector3.up, Vector2.zero);
+                    int v1 = b.Add(new Vector3(p0.x - side.x, y0, p0.y - side.y), Vector3.up, Vector2.right);
+                    int v2 = b.Add(new Vector3(p1.x + side.x, y1, p1.y + side.y), Vector3.up, Vector2.up);
+                    int v3 = b.Add(new Vector3(p1.x - side.x, y1, p1.y - side.y), Vector3.up, Vector2.one);
                     b.Tri(mat, v0, v2, v1);
                     b.Tri(mat, v1, v2, v3);
                 }
                 travelled += len;
+            }
+        }
+
+        // ------------------------------------------------------------------ Ponts
+
+        static void BuildBridges(OsmData osm, Mats m, ChunkFn chunk, Stats stats)
+        {
+            const float thick = 0.8f, parapetH = 1.0f, parapetW = 0.3f;
+            foreach (var w in osm.Ways)
+            {
+                if (!IsBridge(w)) continue;
+                var s = StyleFor(w, m);
+                if (s == null) continue;
+                var pts = Densify(Dedup(w.Points), 2f);
+                if (pts.Count < 2) continue;
+                int n = pts.Count;
+                var dist = new float[n];
+                for (int i = 1; i < n; i++) dist[i] = dist[i - 1] + Vector2.Distance(pts[i - 1], pts[i]);
+                float total = Mathf.Max(dist[n - 1], 0.01f);
+                float h0 = H(pts[0]), h1 = H(pts[n - 1]);
+                // Tablier rectiligne entre les deux culées, jamais sous le terrain
+                var deck = new float[n];
+                for (int i = 0; i < n; i++) deck[i] = Mathf.Max(Mathf.Lerp(h0, h1, dist[i] / total), H(pts[i]));
+
+                float y = s.Value.Y, hw = s.Value.Width * 0.5f, outer = hw + parapetW;
+                var b = chunk(LayerBridges, pts[0]);
+                AddRibbon(b, s.Value.Mat, pts, s.Value.Width, (i, p) => deck[i] + y, caps: false, cutTrench: false);
+
+                var left = MiterDirs(pts);
+                for (int i = 0; i < n - 1; i++)
+                {
+                    float topA = deck[i] + y, topB = deck[i + 1] + y;
+                    foreach (float side in new[] { 1f, -1f })
+                    {
+                        Vector3 P(int k, float off, float yy) { var q = pts[k] + left[k] * (side * off); return new Vector3(q.x, yy, q.y); }
+                        var outDir = new Vector3(left[i].x, 0f, left[i].y) * side;
+                        // Flanc du tablier
+                        Quad(b, m.Paving, P(i, outer, topA), P(i + 1, outer, topB), P(i + 1, outer, deck[i + 1] - thick), P(i, outer, deck[i] - thick), outDir);
+                        // Parapet : faces intérieure, extérieure et dessus
+                        Quad(b, m.Paving, P(i, hw, topA), P(i + 1, hw, topB), P(i + 1, hw, topB + parapetH), P(i, hw, topA + parapetH), -outDir);
+                        Quad(b, m.Paving, P(i, outer, topA), P(i + 1, outer, topB), P(i + 1, outer, topB + parapetH), P(i, outer, topA + parapetH), outDir);
+                        Quad(b, m.Paving, P(i, hw, topA + parapetH), P(i + 1, hw, topB + parapetH), P(i + 1, outer, topB + parapetH), P(i, outer, topA + parapetH), Vector3.up);
+                    }
+                    // Dessous du tablier
+                    Vector3 U(int k, float side) { var q = pts[k] + left[k] * (side * outer); return new Vector3(q.x, deck[k] - thick, q.y); }
+                    Quad(b, m.Paving, U(i, 1f), U(i + 1, 1f), U(i + 1, -1f), U(i, -1f), Vector3.down);
+                }
+                // Extrémités des parapets
+                foreach (int k in new[] { 0, n - 1 })
+                foreach (float side in new[] { 1f, -1f })
+                {
+                    var dir = k == 0 ? pts[1] - pts[0] : pts[n - 1] - pts[n - 2];
+                    var c = pts[k] + left[k] * (side * (hw + parapetW * 0.5f));
+                    Box(b, m.Paving, new Vector3(c.x, deck[k] + y + parapetH * 0.5f + 0.1f, c.y), new Vector3(parapetW + 0.1f, parapetH + 0.2f, 0.5f),
+                        Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg);
+                }
+                // Piles pour les ponts qui franchissent un creux
+                if (total > 15f)
+                {
+                    for (float d = 10f; d < total - 5f; d += 12f)
+                    {
+                        int k = 0;
+                        while (k < n - 1 && dist[k] < d) k++;
+                        float gapH = deck[k] - thick - H(pts[k]);
+                        if (gapH < 1.5f) continue;
+                        var dir = pts[Mathf.Min(k + 1, n - 1)] - pts[Mathf.Max(k - 1, 0)];
+                        float height = gapH + 0.6f;
+                        Box(b, m.Paving, new Vector3(pts[k].x, deck[k] - thick - height * 0.5f, pts[k].y),
+                            new Vector3(s.Value.Width * 0.8f, height, 1.2f), Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg);
+                    }
+                }
+                stats.Bridges++;
+            }
+        }
+
+        // ------------------------------------------------------------------ Souterrains
+
+        class TunnelPlan
+        {
+            public List<Vector2> Pts;
+            public float[] Floor;
+            public bool[] Covered;
+            public RoadStyle Style;
+        }
+
+        static (int, int) Key(Vector2 p) => (Mathf.RoundToInt(p.x * 20f), Mathf.RoundToInt(p.y * 20f));
+
+        /// <summary>
+        /// Profil des voies souterraines : la profondeur augmente avec la distance aux entrées
+        /// (sommets partagés avec une rue de surface), avec des trémies à 14 %.
+        /// </summary>
+        static List<TunnelPlan> PlanTunnels(OsmData osm, Mats m)
+        {
+            var plans = new List<TunnelPlan>();
+            var under = new List<OsmWay>();
+            var surface = new HashSet<(int, int)>();
+            foreach (var w in osm.Ways)
+            {
+                if (!w.Has("highway")) continue;
+                if (IsUnderground(w)) { if (StyleFor(w, m) != null) under.Add(w); }
+                else foreach (var p in w.Points) surface.Add(Key(p));
+            }
+            if (under.Count == 0) return plans;
+
+            // Distance de chaque sommet souterrain à l'entrée la plus proche (Bellman-Ford, petit graphe)
+            var dist = new Dictionary<(int, int), float>();
+            var edges = new List<((int, int) a, (int, int) b, float len)>();
+            foreach (var w in under)
+                for (int i = 0; i < w.Points.Count; i++)
+                {
+                    var k = Key(w.Points[i]);
+                    if (!dist.ContainsKey(k)) dist[k] = surface.Contains(k) ? 0f : float.PositiveInfinity;
+                    if (i > 0) edges.Add((Key(w.Points[i - 1]), k, Vector2.Distance(w.Points[i - 1], w.Points[i])));
+                }
+            for (bool changed = true; changed;)
+            {
+                changed = false;
+                foreach (var (a, b, len) in edges)
+                {
+                    if (dist[a] + len < dist[b] - 1e-3f) { dist[b] = dist[a] + len; changed = true; }
+                    if (dist[b] + len < dist[a] - 1e-3f) { dist[a] = dist[b] + len; changed = true; }
+                }
+            }
+
+            foreach (var w in under)
+            {
+                var style = StyleFor(w, m).Value;
+                style.Width = Mathf.Max(style.Width, 5f);
+                style.Mat = m.Asphalt;
+                var raw = Dedup(w.Points);
+                if (raw.Count < 2) continue;
+                bool reachable = false;
+                foreach (var p in raw) if (!float.IsInfinity(dist[Key(p)])) { reachable = true; break; }
+                if (!reachable) continue; // réseau sans entrée : inaccessible, ignoré
+
+                var pts = new List<Vector2>();
+                var d = new List<float>();
+                for (int i = 1; i < raw.Count; i++)
+                {
+                    var a = raw[i - 1]; var b = raw[i];
+                    float len = Vector2.Distance(a, b);
+                    float da = dist[Key(a)], db = dist[Key(b)];
+                    int steps = Mathf.Max(1, Mathf.CeilToInt(len / 2f));
+                    for (int k = i == 1 ? 0 : 1; k <= steps; k++)
+                    {
+                        float t = k / (float)steps;
+                        pts.Add(Vector2.Lerp(a, b, t));
+                        d.Add(Mathf.Min(da + t * len, db + (1f - t) * len));
+                    }
+                }
+
+                var plan = new TunnelPlan { Pts = pts, Style = style, Floor = new float[pts.Count], Covered = new bool[pts.Count] };
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    float depth = Mathf.Min(TunnelMaxDepth, d[i] * TunnelRampSlope);
+                    plan.Floor[i] = H(pts[i]) - depth;
+                    plan.Covered[i] = depth >= TunnelCover;
+                }
+                float r = style.Width * 0.5f + TunnelWall + 0.05f;
+                for (int i = 0; i < pts.Count - 1; i++)
+                    if (!plan.Covered[i] || !plan.Covered[i + 1]) AddTrench(pts[i], pts[i + 1], r);
+                plans.Add(plan);
+            }
+            return plans;
+        }
+
+        static void BuildTunnels(List<TunnelPlan> plans, Mats m, ChunkFn chunk, Stats stats, List<Vector3> lights)
+        {
+            const float parapet = 0.7f, skirt = 4.5f;
+            foreach (var plan in plans)
+            {
+                var pts = plan.Pts; var floor = plan.Floor; var cov = plan.Covered;
+                int n = pts.Count;
+                float hw = plan.Style.Width * 0.5f, y = plan.Style.Y, outer = hw + TunnelWall;
+                var b = chunk(LayerTunnels, pts[0]);
+                var left = MiterDirs(pts);
+
+                AddRibbon(b, plan.Style.Mat, pts, plan.Style.Width, (i, p) => floor[i] + y, caps: false, cutTrench: false);
+
+                float Top(int k, float side) => cov[k] ? floor[k] + TunnelClearance : H(pts[k] + left[k] * (side * outer)) + parapet;
+                Vector3 P(int k, float off, float yy) { var q = pts[k] + left[k] * off; return new Vector3(q.x, yy, q.y); }
+
+                float sinceLight = 3f;
+                for (int i = 0; i < n - 1; i++)
+                {
+                    foreach (float side in new[] { 1f, -1f })
+                    {
+                        var outDir = new Vector3(left[i].x, 0f, left[i].y) * side;
+                        float ta = Top(i, side), tb = Top(i + 1, side);
+                        Quad(b, m.Concrete, P(i, side * hw, floor[i]), P(i + 1, side * hw, floor[i + 1]), P(i + 1, side * hw, tb), P(i, side * hw, ta), -outDir);
+                        Quad(b, m.Concrete, P(i, side * outer, floor[i] - 0.5f), P(i + 1, side * outer, floor[i + 1] - 0.5f), P(i + 1, side * outer, tb), P(i, side * outer, ta), outDir);
+                        Quad(b, m.Concrete, P(i, side * hw, ta), P(i + 1, side * hw, tb), P(i + 1, side * outer, tb), P(i, side * outer, ta), Vector3.up);
+
+                        // Bordure de trottoir autour de la trémie ouverte (cache le découpage du sol)
+                        if (!cov[i] || !cov[i + 1])
+                        {
+                            Vector3 S(int k, float off) { var q = pts[k] + left[k] * (side * off); return new Vector3(q.x, H(q) + 0.065f, q.y); }
+                            Quad(b, m.Ground, S(i, outer), S(i + 1, outer), S(i + 1, outer + skirt), S(i, outer + skirt), Vector3.up);
+                        }
+                    }
+
+                    if (cov[i] && cov[i + 1])
+                    {
+                        // Plafond
+                        Quad(b, m.Concrete, P(i, hw, floor[i] + TunnelClearance), P(i + 1, hw, floor[i + 1] + TunnelClearance),
+                            P(i + 1, -hw, floor[i + 1] + TunnelClearance), P(i, -hw, floor[i] + TunnelClearance), Vector3.down);
+                        // Éclairage tous les 7 m
+                        sinceLight += Vector2.Distance(pts[i], pts[i + 1]);
+                        if (sinceLight >= 7f)
+                        {
+                            sinceLight = 0f;
+                            var dir = pts[i + 1] - pts[i];
+                            var c = pts[i];
+                            Box(b, m.TunnelLight, new Vector3(c.x, floor[i] + TunnelClearance - 0.05f, c.y), new Vector3(0.3f, 0.08f, 1.4f),
+                                Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg);
+                            lights.Add(new Vector3(c.x, floor[i] + TunnelClearance - 0.4f, c.y));
+                        }
+                    }
+                    else if (cov[i] != cov[i + 1])
+                    {
+                        // Tête de tunnel : mur au-dessus de l'entrée
+                        int c = cov[i] ? i : i + 1, o = cov[i] ? i + 1 : i;
+                        var dir2 = (pts[o] - pts[c]).normalized;
+                        var facing = new Vector3(dir2.x, 0f, dir2.y);
+                        float bottom = floor[c] + TunnelClearance, top = H(pts[c]) + parapet;
+                        Quad(b, m.Concrete, P(c, outer, bottom), P(c, -outer, bottom), P(c, -outer, top), P(c, outer, top), facing);
+                        Quad(b, m.Concrete, P(c, outer, bottom), P(c, -outer, bottom), P(c, -outer, top), P(c, outer, top), -facing);
+                    }
+                }
+                stats.Tunnels++;
             }
         }
 
@@ -541,16 +981,9 @@ namespace MapsGame.EditorTools
             }
         }
 
-        static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
-        {
-            var ab = b - a;
-            float t = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
-            return Vector2.Distance(p, a + ab * t);
-        }
-
         static void BuildBuildings(OsmData osm, IgnData ign, Mats m, ChunkFn chunk, Stats stats, FootprintIndex footprints)
         {
-            // Points des passages sous bâtiments (rues couvertes) : ces bâtiments sont surélevés
+            // Points des passages sous bâtiments (rues couvertes) : ces bâtiments ont un rez-de-chaussée ouvert
             var passagePoints = new List<Vector2>();
             foreach (var w in osm.Ways)
             {
@@ -579,8 +1012,7 @@ namespace MapsGame.EditorTools
         {
             string type = e.Tag("building");
             if (e.Is("location", "underground") || type == "roof" || type == "ruins") return;
-            var layerTag = e.Tag("layer");
-            if (layerTag != null && layerTag.Trim().StartsWith("-")) return;
+            if (LayerOf(e) < 0) return;
 
             bool religious = type == "church" || type == "cathedral" || type == "chapel" || e.Is("amenity", "place_of_worship");
             var wall = religious ? m.Stone : m.WallFor(e.Id);
@@ -607,53 +1039,55 @@ namespace MapsGame.EditorTools
                     if (a > best) { best = a; inside = (p0 + p1 + p2) / 3f; }
                 }
 
+                // Sol sous le bâtiment : les murs descendent au point le plus bas, la hauteur part du niveau moyen
+                float gMin = float.MaxValue, gSum = 0f;
+                foreach (var p in outer) { float g = H(p); gMin = Mathf.Min(gMin, g); gSum += g; }
+                float ground = gSum / outer.Count;
+
                 var h = HeightFor(e, ign, inside, stats);
 
-                // Passage sous le bâtiment : rez-de-chaussée ouvert
-                float baseY = 0f;
+                float baseY = gMin - 0.3f;
+                bool passage = false;
                 if (h.gutter > PassageClearance + 2.5f)
                 {
                     var bounds = Geo2D.BoundsOf(new List<List<Vector2>> { outer });
                     foreach (var p in passagePoints)
                     {
                         if (!bounds.Contains(p) || !Geo2D.PointInPolygon(p, outer)) continue;
-                        baseY = PassageClearance;
+                        baseY = ground + PassageClearance;
+                        passage = true;
                         stats.Passages++;
                         break;
                     }
                 }
 
-                bool pitched = holes == null || holes.Count == 0
-                    ? TryPitchedRoof(b, roofMat, wall, outer, h.gutter, h.roof, baseY)
-                    : false;
+                bool pitched = (holes == null || holes.Count == 0) &&
+                               TryPitchedRoof(b, roofMat, wall, outer, ground + h.gutter, h.roof, baseY, ground);
                 if (pitched)
                 {
                     stats.PitchedRoofs++;
                 }
                 else
                 {
-                    float top = h.gutter + Mathf.Min(h.roof, 8f) * 0.4f;
-                    int start = b.VertexCount;
-                    foreach (var v in verts) b.Add(new Vector3(v.x, top, v.y), Vector3.up, v / TextureFactory.RoofTile);
-                    for (int i = 0; i < tris.Count; i += 3)
-                        b.Tri(roofMat, start + tris[i], start + tris[i + 2], start + tris[i + 1]);
-                    AddWalls(b, wall, outer, baseY, _ => top);
+                    float top = ground + h.gutter + Mathf.Min(h.roof, 8f) * 0.4f;
+                    AddPolygon(b, roofMat, outer, holes, _ => top, TextureFactory.RoofTile);
+                    AddWalls(b, wall, outer, baseY, ground, _ => top);
                     if (holes != null)
                         foreach (var hole in holes)
                         {
                             var hc = Geo2D.CleanRing(hole);
                             if (hc.Count < 3) continue;
                             if (Geo2D.SignedArea(hc) > 0f) hc.Reverse();
-                            AddWalls(b, wall, hc, baseY, _ => top);
+                            AddWalls(b, wall, hc, baseY, ground, _ => top);
                         }
                 }
 
-                if (baseY > 0f) AddPolygon(b, m.Soffit, outer, holes, baseY, TextureFactory.GroundTile, faceDown: true);
+                if (passage) AddPolygon(b, m.Soffit, outer, holes, _ => baseY, TextureFactory.GroundTile, faceDown: true);
             }
             stats.Buildings++;
         }
 
-        /// <summary>Hauteur à la gouttière et hauteur du toit (gouttière → faîtage).</summary>
+        /// <summary>Hauteur à la gouttière et hauteur du toit (gouttière → faîtage), au-dessus du sol.</summary>
         static (float gutter, float roof) HeightFor(OsmElement e, IgnData ign, Vector2 inside, Stats stats)
         {
             var h = OsmData.ParseMeters(e.Tag("height"));
@@ -681,7 +1115,7 @@ namespace MapsGame.EditorTools
         /// (pignons sur rue, typique des maisons lilloises). Les murs pignons suivent la pente.
         /// </summary>
         static bool TryPitchedRoof(MeshBuilder b, Material roofMat, Material wallMat, List<Vector2> ring,
-            float gutter, float roofH, float baseY)
+            float gutterY, float roofH, float baseY, float ground)
         {
             if (roofH < 1.2f) return false;
             OrientedBox(ring, out var center, out var axis, out float halfLong, out float halfShort);
@@ -691,9 +1125,8 @@ namespace MapsGame.EditorTools
             var n = new Vector2(-axis.y, axis.x); // perpendiculaire au faîtage
             float k = roofH / halfShort;
             float D(Vector2 p) => Vector2.Dot(p - center, n);
-            float Top(Vector2 p) => gutter + roofH * Mathf.Clamp01(1f - Mathf.Abs(D(p)) / halfShort);
+            float Top(Vector2 p) => gutterY + roofH * Mathf.Clamp01(1f - Mathf.Abs(D(p)) / halfShort);
 
-            // Deux pans : chaque moitié du polygone de part et d'autre du faîtage est un plan
             foreach (float sign in new[] { 1f, -1f })
             {
                 var half = ClipHalfPlane(ring, center, n * sign);
@@ -712,7 +1145,6 @@ namespace MapsGame.EditorTools
                     b.Tri(roofMat, start + tris[i], start + tris[i + 2], start + tris[i + 1]);
             }
 
-            // Murs : on insère les points où le contour croise le faîtage pour former les pignons
             var walls = new List<Vector2>();
             for (int i = 0; i < ring.Count; i++)
             {
@@ -721,7 +1153,7 @@ namespace MapsGame.EditorTools
                 float d0 = D(p0), d1 = D(p1);
                 if (d0 * d1 < 0f) walls.Add(Vector2.Lerp(p0, p1, d0 / (d0 - d1)));
             }
-            AddWalls(b, wallMat, walls, baseY, Top);
+            AddWalls(b, wallMat, walls, baseY, ground, Top);
             return true;
         }
 
@@ -766,7 +1198,7 @@ namespace MapsGame.EditorTools
         }
 
         /// <summary>Murs extrudés de baseY jusqu'à top(p). UV en mètres (tuile de façade 8 m × 6 m, calée sur le sol).</summary>
-        static void AddWalls(MeshBuilder b, Material mat, List<Vector2> ring, float baseY, Func<Vector2, float> top)
+        static void AddWalls(MeshBuilder b, Material mat, List<Vector2> ring, float baseY, float ground, Func<Vector2, float> top)
         {
             float u = 0f;
             int n = ring.Count;
@@ -779,14 +1211,13 @@ namespace MapsGame.EditorTools
                 float len = d.magnitude;
                 if (len < 1e-3f) continue;
                 var normal = new Vector3(d.y, 0f, -d.x) / len;
-                // Démarre chaque mur sur une travée entière pour centrer les fenêtres
-                u = Mathf.Round(u * 2f) * 0.5f;
+                u = Mathf.Round(u * 2f) * 0.5f; // chaque mur commence sur une travée entière
                 float u1 = u + len / tw;
                 float t0 = top(p0), t1 = top(p1);
-                int bl = b.Add(new Vector3(p0.x, baseY, p0.y), normal, new Vector2(u, baseY / th));
-                int br = b.Add(new Vector3(p1.x, baseY, p1.y), normal, new Vector2(u1, baseY / th));
-                int tl = b.Add(new Vector3(p0.x, t0, p0.y), normal, new Vector2(u, t0 / th));
-                int tr = b.Add(new Vector3(p1.x, t1, p1.y), normal, new Vector2(u1, t1 / th));
+                int bl = b.Add(new Vector3(p0.x, baseY, p0.y), normal, new Vector2(u, (baseY - ground) / th));
+                int br = b.Add(new Vector3(p1.x, baseY, p1.y), normal, new Vector2(u1, (baseY - ground) / th));
+                int tl = b.Add(new Vector3(p0.x, t0, p0.y), normal, new Vector2(u, (t0 - ground) / th));
+                int tr = b.Add(new Vector3(p1.x, t1, p1.y), normal, new Vector2(u1, (t1 - ground) / th));
                 b.Tri(mat, bl, tl, tr);
                 b.Tri(mat, bl, tr, br);
                 u = u1;
@@ -804,19 +1235,19 @@ namespace MapsGame.EditorTools
 
             void Tree(Vector2 p, long seed)
             {
+                if (InTrench(p)) return;
                 float h = Mathf.Lerp(7f, 12f, Hash01(seed, 3));
                 float crownR = Mathf.Lerp(2.0f, 3.2f, Hash01(seed, 5));
                 float trunkH = h - crownR * 1.4f;
-                var pos = new Vector3(p.x, 0f, p.y);
-                chunk(LayerTrunks, p).Append(trunkMesh, Matrix4x4.TRS(pos, Quaternion.identity, new Vector3(0.18f, trunkH + 0.5f, 0.18f)), m.Trunk);
+                var pos = new Vector3(p.x, H(p) - 0.2f, p.y);
+                chunk(LayerTrunks, p).Append(trunkMesh, Matrix4x4.TRS(pos, Quaternion.identity, new Vector3(0.18f, trunkH + 0.7f, 0.18f)), m.Trunk);
                 var leaves = chunk(LayerLeaves, p);
-                // Houppier en trois masses pour une silhouette moins régulière
                 for (int i = 0; i < 3; i++)
                 {
                     float a = (Hash01(seed, 7 + i) + i / 3f) * Mathf.PI * 2f;
                     float r = crownR * Mathf.Lerp(0.6f, 0.85f, Hash01(seed, 11 + i));
                     var off = new Vector3(Mathf.Cos(a), Mathf.Lerp(-0.3f, 0.4f, Hash01(seed, 13 + i)), Mathf.Sin(a)) * crownR * 0.45f;
-                    leaves.Append(crownMesh, Matrix4x4.TRS(pos + Vector3.up * (h - crownR) + off,
+                    leaves.Append(crownMesh, Matrix4x4.TRS(pos + Vector3.up * (h - crownR + 0.2f) + off,
                         Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f), new Vector3(r, r * 1.1f, r)), m.Leaves);
                 }
                 stats.Trees++;
@@ -868,7 +1299,7 @@ namespace MapsGame.EditorTools
             foreach (var w in osm.Ways)
             {
                 string hw = w.Tag("highway");
-                if (hw == null || IsPassage(w) || w.Is("area", "yes") || w.Is("tunnel", "yes")) continue;
+                if (hw == null || IsPassage(w) || IsUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
                 if (!Drivable.Contains(hw) && hw != "pedestrian") continue;
                 var s = StyleFor(w, m);
                 if (s == null) continue;
@@ -890,12 +1321,12 @@ namespace MapsGame.EditorTools
                         var p = c + side * (count % 2 == 0 ? offset : -offset);
                         count++;
                         next += spacing;
-                        if (footprints.Inside(p, 0.4f) || TooClose(p)) continue;
+                        if (footprints.Inside(p, 0.4f) || TooClose(p) || InTrench(p)) continue;
                         var cell = Vector2Int.FloorToInt(p / minDist);
                         if (!placed.TryGetValue(cell, out var l)) placed[cell] = l = new List<Vector2>();
                         l.Add(p);
 
-                        var pos = new Vector3(p.x, 0f, p.y);
+                        var pos = new Vector3(p.x, H(p), p.y);
                         chunk(LayerLamps, p).Append(poleMesh, Matrix4x4.TRS(pos, Quaternion.identity, new Vector3(0.08f, LampHeight, 0.08f)), m.LampPole);
                         chunk(LayerLamps, p).Append(poleMesh, Matrix4x4.TRS(pos + Vector3.up * (LampHeight - 0.05f), Quaternion.identity, new Vector3(0.28f, 0.08f, 0.28f)), m.LampPole);
                         chunk(LayerLamps, p).Append(lanternMesh, Matrix4x4.TRS(pos + Vector3.up * (LampHeight - 0.55f), Quaternion.identity, new Vector3(0.22f, 0.5f, 0.22f)), m.LampLight);
@@ -915,7 +1346,7 @@ namespace MapsGame.EditorTools
             foreach (var w in osm.Ways)
             {
                 string hw = w.Tag("highway");
-                if (hw == null || IsPassage(w) || w.Is("tunnel", "yes") || w.Is("area", "yes")) continue;
+                if (hw == null || IsPassage(w) || IsUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
                 if (Drivable.Contains(hw) || hw == "pedestrian" || hw == "service") roads.Add(w);
             }
 
@@ -929,9 +1360,9 @@ namespace MapsGame.EditorTools
                         float t = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(target - a, ab) / ab.sqrMagnitude);
                         var p = a + ab * t;
                         float d = (p - target).sqrMagnitude;
-                        if (d < best) { best = d; res = p; }
+                        if (d < best && !InTrench(p)) { best = d; res = p; }
                     }
-                return new Vector3(res.x, RoadLevel, res.y);
+                return new Vector3(res.x, H(res) + RoadLevel, res.y);
             }
 
             places.Add(new MissionPlace { name = "Grand'Place", position = Snap(Vector2.zero) });
@@ -945,8 +1376,7 @@ namespace MapsGame.EditorTools
                 var c = Vector2.zero;
                 foreach (var p in ring) c += p;
                 c /= ring.Count;
-                var bounds = GeoProjection.LocalBounds;
-                if (!bounds.Contains(c)) continue;
+                if (!GeoProjection.LocalBounds.Contains(c)) continue;
                 places.Add(new MissionPlace { name = label, position = Snap(c) });
             }
         }
@@ -988,7 +1418,7 @@ namespace MapsGame.EditorTools
             foreach (var w in osm.Ways)
             {
                 string hw = w.Tag("highway");
-                if (hw == null || !Drivable.Contains(hw) || w.Is("area", "yes")) continue;
+                if (hw == null || !Drivable.Contains(hw) || w.Is("area", "yes") || IsBridge(w) || IsUnderground(w)) continue;
                 for (int i = 1; i < w.Points.Count; i++)
                 {
                     var a = w.Points[i - 1]; var b = w.Points[i];
@@ -1003,7 +1433,7 @@ namespace MapsGame.EditorTools
             }
             return new SpawnPose
             {
-                Position = new Vector3(pos.x, RoadLevel + 0.1f, pos.y),
+                Position = new Vector3(pos.x, H(pos) + RoadLevel + 0.1f, pos.y),
                 Rotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up),
             };
         }

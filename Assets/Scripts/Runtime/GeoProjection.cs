@@ -31,6 +31,13 @@ namespace MapsGame
             return new Vector2((float)x, (float)z);
         }
 
+        /// <summary>Inverse de ToLocal : coordonnées locales (x, z) vers latitude / longitude.</summary>
+        public static void ToLatLon(Vector2 p, out double lat, out double lon)
+        {
+            lat = OriginLat + p.y / EarthRadius / Deg2Rad;
+            lon = OriginLon + p.x / (EarthRadius * CosOriginLat) / Deg2Rad;
+        }
+
         public static Vector3 ToWorld(double lat, double lon, float y = 0f)
         {
             var p = ToLocal(lat, lon);

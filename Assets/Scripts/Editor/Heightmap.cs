@@ -1,0 +1,93 @@
+using System;
+using System.IO;
+using UnityEngine;
+
+namespace MapsGame.EditorTools
+{
+    /// <summary>
+    /// Modèle numérique de terrain IGN RGE ALTI (sol nu, sans bâtiments), grille float32 « BIL »
+    /// téléchargée par le service WMS de la Géoplateforme. Hauteurs relatives à la Grand'Place.
+    /// </summary>
+    public class Heightmap
+    {
+        public const string File = "relief_rgealti.bil";
+        public const double South = 50.6315, West = 3.0500, North = 50.6510, East = 3.0770;
+        public const int Width = 960, Height = 1100;
+
+        float[] data;
+        public float BaseElevation { get; private set; }
+        public bool IsFlat => data == null;
+
+        public static string WmsUrl =>
+            "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap" +
+            "&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:4326" +
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, "&BBOX={0},{1},{2},{3}", South, West, North, East) +
+            $"&WIDTH={Width}&HEIGHT={Height}&FORMAT=image/x-bil;bits=32";
+
+        public static Heightmap Load(string path)
+        {
+            var hm = new Heightmap();
+            if (!System.IO.File.Exists(path)) return hm;
+            var bytes = System.IO.File.ReadAllBytes(path);
+            if (bytes.Length != Width * Height * 4) return hm;
+            hm.data = new float[Width * Height];
+            Buffer.BlockCopy(bytes, 0, hm.data, 0, bytes.Length);
+
+            // Valeurs absentes (eau, bords) : remplacées par la moyenne
+            double sum = 0; int n = 0;
+            foreach (var v in hm.data) if (v > -100f && v < 1000f) { sum += v; n++; }
+            float mean = n > 0 ? (float)(sum / n) : 0f;
+            for (int i = 0; i < hm.data.Length; i++) if (!(hm.data[i] > -100f && hm.data[i] < 1000f)) hm.data[i] = mean;
+
+            // Lissage léger (deux flous de 7 px ≈ 14 m) : enlève les micro-reliefs du MNT
+            // pour que rues, places et sol restent parfaitement superposés
+            for (int pass = 0; pass < 2; pass++) hm.data = BoxBlur(hm.data, 3);
+
+            hm.BaseElevation = hm.Raw(GeoProjection.OriginLat, GeoProjection.OriginLon);
+            return hm;
+        }
+
+        static float[] BoxBlur(float[] src, int r)
+        {
+            var tmp = new float[src.Length];
+            var dst = new float[src.Length];
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                float s = 0f; int n = 0;
+                for (int k = -r; k <= r; k++) { int xx = x + k; if (xx < 0 || xx >= Width) continue; s += src[y * Width + xx]; n++; }
+                tmp[y * Width + x] = s / n;
+            }
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                float s = 0f; int n = 0;
+                for (int k = -r; k <= r; k++) { int yy = y + k; if (yy < 0 || yy >= Height) continue; s += tmp[yy * Width + x]; n++; }
+                dst[y * Width + x] = s / n;
+            }
+            return dst;
+        }
+
+        float Raw(double lat, double lon)
+        {
+            if (data == null) return 0f;
+            float fx = (float)((lon - West) / (East - West) * Width - 0.5);
+            float fy = (float)((North - lat) / (North - South) * Height - 0.5);
+            fx = Mathf.Clamp(fx, 0f, Width - 1.001f);
+            fy = Mathf.Clamp(fy, 0f, Height - 1.001f);
+            int x0 = (int)fx, y0 = (int)fy;
+            float tx = fx - x0, ty = fy - y0;
+            float a = data[y0 * Width + x0], b = data[y0 * Width + x0 + 1];
+            float c = data[(y0 + 1) * Width + x0], d = data[(y0 + 1) * Width + x0 + 1];
+            return Mathf.Lerp(Mathf.Lerp(a, b, tx), Mathf.Lerp(c, d, tx), ty);
+        }
+
+        /// <summary>Hauteur du sol (m) au point local (x, z), relative à la Grand'Place.</summary>
+        public float At(Vector2 p)
+        {
+            if (data == null) return 0f;
+            GeoProjection.ToLatLon(p, out double lat, out double lon);
+            return Raw(lat, lon) - BaseElevation;
+        }
+    }
+}

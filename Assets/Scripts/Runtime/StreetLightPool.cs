@@ -16,6 +16,9 @@ namespace MapsGame
         public Color color = new Color(1f, 0.78f, 0.52f);
         public float refreshInterval = 0.25f;
 
+        [Tooltip("Toujours allumé (tunnels), sinon suit le cycle jour/nuit.")]
+        public bool alwaysOn;
+
         [NonSerialized] public float Level;
 
         Light[] pool;
@@ -46,6 +49,7 @@ namespace MapsGame
         void Update()
         {
             if (viewer == null && Camera.main != null) viewer = Camera.main.transform;
+            if (alwaysOn) Level = 1f;
             bool on = Level > 0.02f && viewer != null && lampPositions.Length > 0;
             if (!on)
             {

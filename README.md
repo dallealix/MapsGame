@@ -36,15 +36,21 @@ générés à partir d'OpenStreetMap et des hauteurs de la BD TOPO de l'IGN.
 - Cycle jour/nuit (une journée = 24 minutes) : fenêtres et lampadaires allumés, phares et feux stop.
 - Six missions chronométrées entre lieux réels (Grand'Place, Vieille Bourse, Opéra, cathédrale de la Treille, Hospice Comtesse, portes de Gand et de Roubaix…), avec records sauvegardés.
 - Minicarte orientée nord avec l'objectif de mission.
+- Relief réel (IGN RGE ALTI, lissé) : sol, rues, places, bâtiments, arbres et lampadaires posés dessus.
+- Ponts (tablier, parapets, piles) d'après les voies OSM `bridge=yes`, praticables dessus et dessous.
+- Souterrains d'après les voies OSM `tunnel=yes` + `layer<0` (trémies à 14 %, murs, plafond, éclairage permanent),
+  dont les accès au parking sous la Grand'Place.
+- Canaux et plans d'eau non roulables : la voiture est replacée sur le quai si elle tombe à l'eau.
 
 ## Données
 
 - Zone : sud 50.6355, ouest 3.0560, nord 50.6470, est 3.0710 (origine du monde : Grand'Place).
 - `Assets/MapData/vieux_lille_osm.json` : extraction Overpass (rues, bâtiments, sols, arbres).
 - `Assets/MapData/ign_batiments.json` : bâtiments BD TOPO avec hauteur mesurée.
+- `Assets/MapData/relief_rgealti.bil` : relief RGE ALTI (grille float32 960 × 1100, environ 2 m par pixel).
 - Menu **MapsGame › Télécharger les données (OSM + IGN)** pour rafraîchir les deux fichiers.
 
-© contributeurs OpenStreetMap, données sous licence ODbL. © IGN BD TOPO, Licence Ouverte Etalab 2.0.
+© contributeurs OpenStreetMap, données sous licence ODbL. © IGN BD TOPO et RGE ALTI, Licence Ouverte Etalab 2.0.
 
 ## Organisation du code
 

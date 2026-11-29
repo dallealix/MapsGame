@@ -44,6 +44,7 @@ namespace MapsGame.EditorTools
                             "&TYPENAMES=BDTOPO_V3:batiment&OUTPUTFORMAT=application/json&COUNT=10000" +
                             $"&BBOX={Bbox},urn:ogc:def:crs:EPSG::4326";
             ok &= Download("IGN BD TOPO", ignUrl, null, GeneratedAssets.DataPath(CityGenerator.IgnFile));
+            ok &= Download("Relief IGN RGE ALTI", Heightmap.WmsUrl, null, GeneratedAssets.DataPath(Heightmap.File));
             AssetDatabase.Refresh();
             Debug.Log(ok ? "[MapsGame] Données téléchargées dans Assets/MapData." : "[MapsGame] Échec d'un téléchargement, voir la console.");
         }
@@ -106,7 +107,8 @@ namespace MapsGame.EditorTools
 
         public static string BuildScene(bool regenerateTextures)
         {
-            if (!File.Exists(GeneratedAssets.DataPath(CityGenerator.OsmFile))) DownloadData();
+            if (!File.Exists(GeneratedAssets.DataPath(CityGenerator.OsmFile)) || !File.Exists(GeneratedAssets.DataPath(Heightmap.File)))
+                DownloadData();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
@@ -156,6 +158,19 @@ namespace MapsGame.EditorTools
             var lightsGo = new GameObject("Eclairage public");
             var pool = lightsGo.AddComponent<StreetLightPool>();
             pool.lampPositions = result.LampPositions.ToArray();
+
+            var tunnelLights = new GameObject("Eclairage souterrains").AddComponent<StreetLightPool>();
+            tunnelLights.lampPositions = result.TunnelLights.ToArray();
+            tunnelLights.alwaysOn = true;
+            tunnelLights.poolSize = 12;
+            tunnelLights.range = 9f;
+            tunnelLights.intensity = 6f;
+            tunnelLights.color = new Color(1f, 0.95f, 0.85f);
+
+            var water = new GameObject("Eau (plouf)").AddComponent<WaterHazard>();
+            water.car = ctrl;
+            water.areas = result.Water.ToArray();
+            water.bridgeRootName = CityGenerator.LayerBridges;
 
             var cycle = sun.gameObject.AddComponent<DayNightCycle>();
             cycle.sun = sun;
