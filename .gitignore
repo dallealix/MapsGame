@@ -36,3 +36,7 @@ crashlytics-build.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Maillages générés (recréés par le menu MapsGame)
+/Assets/Generated/
+/Assets/Generated.meta
