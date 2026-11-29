@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -39,8 +40,8 @@ namespace MapsGame.EditorTools
             float mean = n > 0 ? (float)(sum / n) : 0f;
             for (int i = 0; i < hm.data.Length; i++) if (!(hm.data[i] > -100f && hm.data[i] < 1000f)) hm.data[i] = mean;
 
-            // Lissage léger (deux flous de 7 px ≈ 14 m) : enlève les micro-reliefs du MNT
-            // pour que rues, places et sol restent parfaitement superposés
+            // Lissage (deux flous de 7 px ≈ 14 m) : enlève les micro-reliefs du MNT pour que rues et sol se superposent ;
+            // les rues qui passent sous les ponts sont ensuite recreusées (voir Carve)
             for (int pass = 0; pass < 2; pass++) hm.data = BoxBlur(hm.data, 3);
 
             hm.BaseElevation = hm.Raw(GeoProjection.OriginLat, GeoProjection.OriginLon);
@@ -82,12 +83,64 @@ namespace MapsGame.EditorTools
             return Mathf.Lerp(Mathf.Lerp(a, b, tx), Mathf.Lerp(c, d, tx), ty);
         }
 
-        /// <summary>Hauteur du sol (m) au point local (x, z), relative à la Grand'Place.</summary>
-        public float At(Vector2 p)
+        /// <summary>Hauteur du terrain naturel, sans les creusements ajoutés sous les ponts.</summary>
+        public float AtBase(Vector2 p)
         {
             if (data == null) return 0f;
             GeoProjection.ToLatLon(p, out double lat, out double lon);
             return Raw(lat, lon) - BaseElevation;
+        }
+
+        /// <summary>Hauteur du sol (m) au point local (x, z), relative à la Grand'Place, creusements compris.</summary>
+        public float At(Vector2 p)
+        {
+            float h = AtBase(p);
+            foreach (var c in carves)
+                if (c.Bounds.Contains(p)) h = Mathf.Min(h, c.Eval(p, h));
+            return h;
+        }
+
+        /// <summary>
+        /// Creusement le long d'une rue qui passe sous un pont : la chaussée descend jusqu'à
+        /// « bottom » au droit du pont, avec des rampes de pente « slope » et des talus latéraux.
+        /// </summary>
+        public class Carve
+        {
+            public Vector2[] Pts;      // ligne de la rue, densifiée
+            public float[] S;          // abscisse le long de la rue, 0 au droit du pont
+            public float Bottom, Span, Slope, HalfWidth, Fade;
+            public Rect Bounds;
+
+            public float Eval(Vector2 p, float h)
+            {
+                float best = float.MaxValue; int k = -1;
+                for (int i = 0; i < Pts.Length; i++)
+                {
+                    float d = (Pts[i] - p).sqrMagnitude;
+                    if (d < best) { best = d; k = i; }
+                }
+                float lateral = Mathf.Sqrt(best);
+                if (lateral > HalfWidth + Fade) return h;
+                float target = Bottom + Mathf.Max(0f, Mathf.Abs(S[k]) - Span) * Slope;
+                if (target >= h) return h;
+                float f = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(HalfWidth, HalfWidth + Fade, lateral));
+                return Mathf.Lerp(target, h, f);
+            }
+        }
+
+        readonly List<Carve> carves = new List<Carve>();
+        public void AddCarve(Carve c) => carves.Add(c);
+        public int CarveCount => carves.Count;
+
+        /// <summary>Le point est-il dans (ou près de) une zone creusée ?</summary>
+        public bool NearCarve(Vector2 p, float pad)
+        {
+            foreach (var c in carves)
+            {
+                var b = c.Bounds;
+                if (p.x >= b.xMin - pad && p.x <= b.xMax + pad && p.y >= b.yMin - pad && p.y <= b.yMax + pad) return true;
+            }
+            return false;
         }
     }
 }
