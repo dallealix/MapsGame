@@ -218,12 +218,12 @@ namespace MapsGame.EditorTools
 
         // ------------------------------------------------------------------ Sols et toits
 
-        public enum Surface { Sett, Asphalt, Slabs, SmallSlabs, Grass, Water, Slate, RoofTiles }
+        public enum Surface { Sett, Asphalt, Slabs, SmallSlabs, Grass, Water, Slate, RoofTiles, Zinc }
 
         public static Set Ground(string name, Surface kind, Color baseColor, int seed)
         {
             const int S = 1024;
-            float tile = kind == Surface.Slate || kind == Surface.RoofTiles ? RoofTile : GroundTile;
+            float tile = kind == Surface.Slate || kind == Surface.RoofTiles || kind == Surface.Zinc ? RoofTile : GroundTile;
             float pxPerM = S / tile;
             var albedo = new Color[S * S];
             var height = new float[S * S];
@@ -282,6 +282,20 @@ namespace MapsGame.EditorTools
                         c = Vary(baseColor, mid, 0.25f);
                         h = Fbm(u, v, 8, 5, seed); smooth = 1f;
                         strength = 1.5f;
+                        break;
+                    }
+                    case Surface.Zinc: // toits parisiens : bandes de zinc de 55 cm à joints debout
+                    {
+                        float band = 0.55f;
+                        float lx = (xm % band) / band;
+                        int col = Mathf.FloorToInt(xm / band);
+                        float seam = Mathf.Clamp01(1f - Mathf.Abs(lx - 0.02f) * 40f) + Mathf.Clamp01(1f - Mathf.Abs(lx - 0.98f) * 40f);
+                        c = Vary(Vary(baseColor, Hash(col, 0, seed), 0.12f), mid, 0.18f);
+                        c = Color.Lerp(c, c * 1.25f, seam * 0.6f);
+                        c = Color.Lerp(c, new Color(0.35f, 0.36f, 0.36f), Mathf.Clamp01((large - 0.55f) * 3f) * 0.35f);
+                        c.a = 1f;
+                        h = 0.4f + seam * 0.6f + fine * 0.05f; smooth = 0.55f;
+                        strength = 4f;
                         break;
                     }
                     case Surface.Slate: // ardoises 30 cm, pureau 18 cm

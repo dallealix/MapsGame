@@ -32,7 +32,7 @@ namespace MapsGame.EditorTools
     /// </summary>
     public static class CityGenerator
     {
-        public const string OsmFile = "vieux_lille_osm.json";
+        public const string OsmFile = "osm.json";
         public const string IgnFile = "ign_batiments.json";
 
         const float ChunkSize = 250f;
@@ -64,35 +64,18 @@ namespace MapsGame.EditorTools
         static readonly HashSet<string> CollisionLayers = new HashSet<string> { LayerBuildings, LayerTrunks, LayerLamps, LayerBridges, LayerTunnels };
         static readonly HashSet<string> NoShadowLayers = new HashSet<string> { LayerAreas, LayerGreen, LayerWater, LayerRoads, LayerMarkings };
 
-        /// <summary>Lieux connus du Vieux-Lille (nom OSM → nom affiché).</summary>
-        static readonly (string osm, string label)[] Landmarks =
-        {
-            ("Vieille Bourse", "Vieille Bourse"),
-            ("Opéra de Lille", "Opéra de Lille"),
-            ("Cathédrale Notre-Dame de la Treille", "Cathédrale de la Treille"),
-            ("Musée de l'hospice comtesse", "Hospice Comtesse"),
-            ("Place Louise de Bettignies", "Place Louise-de-Bettignies"),
-            ("Place aux Oignons", "Place aux Oignons"),
-            ("Place du Concert", "Place du Concert"),
-            ("Porte de Gand", "Porte de Gand"),
-            ("Porte de Roubaix", "Porte de Roubaix"),
-            ("Palais Rihour", "Palais Rihour"),
-            ("Théâtre du Nord", "Théâtre du Nord"),
-            ("Église Saint-Maurice", "Église Saint-Maurice"),
-            ("Église Sainte-Catherine", "Église Sainte-Catherine"),
-            ("Chambre de Commerce et d'Industrie", "Beffroi de la CCI"),
-            ("Hospice général", "Hospice général"),
-        };
 
         class Mats
         {
             public Material Ground, Asphalt, Sett, Paving, Grass, Water, Trunk, Leaves, Marking, LampPole, LampLight;
-            public Material Concrete, TunnelLight;
+            public Material Concrete, TunnelLight, DomeStone;
             public Material[] Walls;
             public float[] WallWeight;
-            public Material RoofSlate, RoofTile, Stone, Soffit;
+            public Material RoofSlate, RoofTile, RoofZinc, Stone, StoneParis, Soffit;
+            public float[] RoofWeight;
+            public Material ReligiousWall;
 
-            public Mats(bool regenerateTextures)
+            public Mats(CityDefinition city, bool regenerateTextures)
             {
                 TextureFactory.Set T(string n, Func<TextureFactory.Set> make)
                 {
@@ -133,8 +116,14 @@ namespace MapsGame.EditorTools
                 var ochre = MaterialLibrary.Textured("Facade_Ocre", T("Facade_Ocre", () => TextureFactory.Facade("Facade_Ocre", TextureFactory.Wall.Plaster, new Color(0.80f, 0.62f, 0.40f), 24)), 1f);
                 Step("façades en pierre", 0.26f);
                 Stone = MaterialLibrary.Textured("Facade_Pierre", T("Facade_Pierre", () => TextureFactory.Facade("Facade_Pierre", TextureFactory.Wall.Stone, new Color(0.74f, 0.70f, 0.62f), 25)), 1f);
-                Walls = new[] { brickRed, brickDark, cream, ochre, Stone };
-                WallWeight = new[] { 0.38f, 0.17f, 0.18f, 0.14f, 0.13f };
+                Step("façades en pierre de Paris", 0.28f);
+                StoneParis = MaterialLibrary.Textured("Facade_PierreParis", T("Facade_PierreParis", () => TextureFactory.Facade("Facade_PierreParis", TextureFactory.Wall.Stone, new Color(0.86f, 0.81f, 0.70f), 26)), 1f);
+                Step("zinc", 0.3f);
+                RoofZinc = MaterialLibrary.Textured("Toit_Zinc", T("Toit_Zinc", () => TextureFactory.Ground("Toit_Zinc", TextureFactory.Surface.Zinc, new Color(0.56f, 0.59f, 0.62f), 19)), 0.7f);
+                Walls = new[] { brickRed, brickDark, cream, ochre, Stone, StoneParis };
+                WallWeight = city.WallWeights;
+                RoofWeight = city.RoofWeights;
+                ReligiousWall = Walls[Mathf.Clamp(city.ReligiousWall, 0, Walls.Length - 1)];
 
                 Trunk = MaterialLibrary.Get("Arbre_Tronc", new Color(0.30f, 0.22f, 0.16f), 0.1f);
                 Leaves = MaterialLibrary.Get("Arbre_Feuillage", new Color(0.20f, 0.35f, 0.14f), 0.1f);
@@ -143,7 +132,20 @@ namespace MapsGame.EditorTools
                 LampLight = MaterialLibrary.Emissive("Lampadaire_Lumiere", new Color(0.9f, 0.88f, 0.8f), Color.black);
                 Soffit = MaterialLibrary.Get("Passage_Plafond", new Color(0.35f, 0.33f, 0.30f), 0.1f);
                 Concrete = MaterialLibrary.Get("Beton", new Color(0.55f, 0.54f, 0.52f), 0.15f);
+                DomeStone = MaterialLibrary.Get("Dome_Pierre", new Color(0.93f, 0.91f, 0.86f), 0.25f);
                 TunnelLight = MaterialLibrary.Emissive("Tunnel_Lumiere", new Color(1f, 0.97f, 0.9f), new Color(1f, 0.93f, 0.8f) * 3f);
+            }
+
+            public Material RoofFor(long id)
+            {
+                float r = Hash01(id, 91), acc = 0f;
+                var roofs = new[] { RoofSlate, RoofTile, RoofZinc };
+                for (int i = 0; i < roofs.Length; i++)
+                {
+                    acc += RoofWeight[i];
+                    if (r <= acc) return roofs[i];
+                }
+                return RoofSlate;
             }
 
             public Material WallFor(long id)
@@ -167,7 +169,7 @@ namespace MapsGame.EditorTools
             public override string ToString() =>
                 $"{Buildings} bâtiments (hauteur IGN : {BuildingsIgn}, OSM : {BuildingsOsmHeight}, toits à pans : {PitchedRoofs}, passages : {Passages}), " +
                 $"{Roads} voies, {Bridges} ponts ({Underpasses} rues creusées dessous), {Tunnels} voies souterraines, {Areas} surfaces, {WaterAreas} plans d'eau, {Trees} arbres, {Lamps} lampadaires, " +
-                $"{Places} lieux de mission, relief de {MinHeight:0.0} à {MaxHeight:0.0} m autour de la Grand'Place";
+                $"{Places} lieux de mission, relief de {MinHeight:0.0} à {MaxHeight:0.0} m autour de l'origine";
         }
 
         delegate MeshBuilder ChunkFn(string layer, Vector2 p);
@@ -175,23 +177,27 @@ namespace MapsGame.EditorTools
         static Heightmap hm;
         static float H(Vector2 p) => hm.At(p);
 
-        public static CityResult Generate(Transform root, bool regenerateTextures = false)
+        static CityDefinition city;
+
+        public static CityResult Generate(Transform root, CityDefinition cityDef, bool regenerateTextures = false)
         {
             var result = new CityResult();
             var stats = result.Stats;
             EditorUtility.DisplayProgressBar("Vieux-Lille", "Lecture des données OSM et IGN…", 0.01f);
             try
             {
-                var osm = OsmData.Load(GeneratedAssets.DataPath(OsmFile));
-                var ign = IgnData.Load(GeneratedAssets.DataPath(IgnFile));
-                hm = Heightmap.Load(GeneratedAssets.DataPath(Heightmap.File));
+                city = cityDef;
+                city.Apply();
+                var osm = OsmData.Load(GeneratedAssets.DataPath(city, OsmFile));
+                var ign = IgnData.Load(GeneratedAssets.DataPath(city, IgnFile));
+                hm = Heightmap.Load(GeneratedAssets.DataPath(city, Heightmap.File));
                 if (hm.IsFlat) Debug.LogWarning("[MapsGame] Relief IGN absent : sol plat. Menu MapsGame > Télécharger les données.");
 
                 MaterialLibrary.ClearCache();
-                var mats = new Mats(regenerateTextures);
+                var mats = new Mats(city, regenerateTextures);
                 result.WindowMaterials.AddRange(mats.Walls);
                 result.LampMaterial = mats.LampLight;
-                GeneratedAssets.Reset();
+                GeneratedAssets.Reset(city);
 
                 var chunks = new Dictionary<(string, Vector2Int), MeshBuilder>();
                 MeshBuilder Chunk(string layer, Vector2 p)
@@ -484,7 +490,8 @@ namespace MapsGame.EditorTools
             if (landuse == "grass" || landuse == "meadow" || landuse == "village_green" || landuse == "recreation_ground" ||
                 landuse == "flowerbed" || landuse == "forest" ||
                 leisure == "park" || leisure == "garden" || leisure == "pitch" || leisure == "playground" ||
-                natural == "grass" || natural == "scrub" || natural == "wood" || natural == "heath")
+                natural == "grass" || natural == "scrub" || natural == "wood" || natural == "heath" ||
+                landuse == "cemetery" || e.Is("amenity", "grave_yard") || landuse == "vineyard")
                 return (m.Grass, 0.02f, LayerGreen);
             if (amenity == "parking" && e.Tag("parking") != "underground" && e.Tag("parking") != "multi-storey")
                 return (e.Tag("surface") == "sett" || e.Tag("surface") == "paving_stones" ? m.Sett : m.Asphalt, 0.045f, LayerAreas);
@@ -598,7 +605,11 @@ namespace MapsGame.EditorTools
             (w.Is("tunnel", "building_passage") || w.Is("covered", "yes") || (w.Is("tunnel", "yes") && LayerOf(w) >= 0));
 
         /// <summary>Voie réellement souterraine (trémie, parking souterrain).</summary>
-        static bool IsUnderground(OsmWay w) => w.Has("highway") && w.Is("tunnel", "yes") && LayerOf(w) < 0;
+        static bool IsUnderground(OsmWay w) => w.Has("highway") && w.Is("tunnel", "yes") && LayerOf(w) < 0 &&
+            (Drivable.Contains(w.Tag("highway")) || w.Is("highway", "service"));
+
+        /// <summary>Couloir piéton souterrain (métro…) : ni dessiné, ni creusé.</summary>
+        static bool IsPedestrianUnderground(OsmWay w) => w.Has("highway") && w.Is("tunnel", "yes") && LayerOf(w) < 0 && !IsUnderground(w);
 
         static bool IsBridge(OsmWay w) => w.Has("highway") && w.Has("bridge") && !w.Is("bridge", "no");
 
@@ -651,11 +662,12 @@ namespace MapsGame.EditorTools
         {
             foreach (var w in osm.Ways)
             {
-                if (IsBridge(w) || IsUnderground(w)) continue;
+                if (IsBridge(w) || IsUnderground(w) || IsPedestrianUnderground(w)) continue;
                 var s = StyleFor(w, m);
                 if (s == null) continue;
                 var pts = Densify(Dedup(w.Points), 4f);
                 if (pts.Count < 2) continue;
+                if (w.Is("highway", "steps")) AddBollards(chunk, m, Dedup(w.Points), s.Value.Width);
                 float y = s.Value.Y + SurfaceLift;
                 AddRibbon(chunk(LayerRoads, pts[0]), s.Value.Mat, pts, s.Value.Width, (i, p) => H(p) + y, caps: true, cutTrench: true);
                 if (s.Value.CenterLine) AddDashes(chunk(LayerMarkings, pts[0]), m.Marking, pts, y + 0.006f);
@@ -708,6 +720,26 @@ namespace MapsGame.EditorTools
                 {
                     int idx = i;
                     AddDisc(b, mat, pts[i], hw, p => height(idx, p) - 0.002f);
+                }
+            }
+        }
+
+        /// <summary>Potelets en travers des deux bouts d'un escalier : les voitures ne peuvent pas l'emprunter.</summary>
+        static void AddBollards(ChunkFn chunk, Mats m, List<Vector2> pts, float width)
+        {
+            if (pts.Count < 2) return;
+            if (poleMesh == null) poleMesh = ProceduralShapes.Cylinder(8, 1f, 1f);
+            foreach (var (p, q) in new[] { (pts[0], pts[1]), (pts[pts.Count - 1], pts[pts.Count - 2]) })
+            {
+                var dir = (q - p).normalized;
+                var side = new Vector2(-dir.y, dir.x);
+                var c = p + dir * 0.6f;
+                float half = width * 0.5f + 0.4f;
+                for (float o = -half; o <= half + 0.01f; o += 1.1f)
+                {
+                    var at = c + side * o;
+                    var pos = new Vector3(at.x, H(at) - 0.2f, at.y);
+                    chunk(LayerLamps, at).Append(poleMesh, Matrix4x4.TRS(pos, Quaternion.identity, new Vector3(0.1f, 1.15f, 0.1f)), m.LampPole);
                 }
             }
         }
@@ -882,7 +914,7 @@ namespace MapsGame.EditorTools
             {
                 if (!w.Has("highway") || StyleFor(w, m) == null) continue;
                 if (IsBridge(w)) bridges.Add(w);
-                else if (!IsUnderground(w)) surface.Add(w);
+                else if (!IsUnderground(w) && !IsPedestrianUnderground(w)) surface.Add(w);
             }
 
             foreach (var br in bridges)
@@ -1328,8 +1360,8 @@ namespace MapsGame.EditorTools
             if (LayerOf(e) < 0) return;
 
             bool religious = type == "church" || type == "cathedral" || type == "chapel" || e.Is("amenity", "place_of_worship");
-            var wall = religious ? m.Stone : m.WallFor(e.Id);
-            var roofMat = religious || Hash01(e.Id, 91) < 0.55f ? m.RoofSlate : m.RoofTile;
+            var wall = religious ? m.ReligiousWall : m.WallFor(e.Id);
+            var roofMat = religious ? m.RoofSlate : m.RoofFor(e.Id);
 
             foreach (var (outerRaw, holes) in parts)
             {
@@ -1358,6 +1390,14 @@ namespace MapsGame.EditorTools
                 float ground = gSum / outer.Count;
 
                 var h = HeightFor(e, ign, inside, stats);
+
+                // Hautes églises : murs limités à 22 m, puis dôme ou flèche jusqu'à la hauteur mesurée
+                float spireTop = 0f;
+                if (religious && h.gutter + h.roof > 30f)
+                {
+                    spireTop = Mathf.Min(h.gutter + h.roof, 90f);
+                    h = (Mathf.Min(h.gutter, 22f), Mathf.Min(h.roof, 6f));
+                }
 
                 float baseY = gMin - 0.3f;
                 bool passage = false;
@@ -1396,6 +1436,33 @@ namespace MapsGame.EditorTools
                 }
 
                 if (passage) AddPolygon(b, m.Soffit, outer, holes, _ => baseY, TextureFactory.GroundTile, faceDown: true);
+
+                if (spireTop > 0f)
+                {
+                    OrientedBox(outer, out var oc, out _, out _, out float halfShort);
+                    float r = Mathf.Clamp(halfShort * 0.45f, 3f, 12f);
+                    float baseTop = ground + h.gutter + h.roof * 0.5f;
+                    float height = Mathf.Max(ground + spireTop - baseTop, r);
+                    var center = new Vector3(oc.x, baseTop, oc.y);
+                    if (domeMesh == null) domeMesh = ProceduralShapes.Sphere(16, 12, 1f);
+                    if (coneMesh == null) coneMesh = ProceduralShapes.Cone(12, 1f, 1f);
+                    if (poleMesh == null) poleMesh = ProceduralShapes.Cylinder(8, 1f, 1f);
+                    if (city.DomedChurches)
+                    {
+                        // tambour puis dôme en demi-sphère légèrement surhaussée, et lanterneau
+                        float domeH = r * 1.15f;
+                        float drum = Mathf.Clamp(height - domeH - 3f, 2f, 30f);
+                        b.Append(poleMesh, Matrix4x4.TRS(center, Quaternion.identity, new Vector3(r, drum, r)), wall);
+                        b.Append(domeMesh, Matrix4x4.TRS(center + Vector3.up * drum, Quaternion.identity, new Vector3(r * 1.02f, domeH, r * 1.02f)), m.DomeStone);
+                        b.Append(poleMesh, Matrix4x4.TRS(center + Vector3.up * (drum + domeH * 0.92f), Quaternion.identity, new Vector3(r * 0.18f, 3.2f, r * 0.18f)), m.DomeStone);
+                    }
+                    else
+                    {
+                        float tower = Mathf.Min(height * 0.4f, 18f);
+                        b.Append(poleMesh, Matrix4x4.TRS(center, Quaternion.identity, new Vector3(r * 0.8f, tower, r * 0.8f)), wall);
+                        b.Append(coneMesh, Matrix4x4.TRS(center + Vector3.up * tower, Quaternion.identity, new Vector3(r * 0.85f, height - tower, r * 0.85f)), m.RoofSlate);
+                    }
+                }
             }
             stats.Buildings++;
         }
@@ -1539,7 +1606,7 @@ namespace MapsGame.EditorTools
 
         // ------------------------------------------------------------------ Arbres
 
-        static Mesh trunkMesh, crownMesh, poleMesh, lanternMesh;
+        static Mesh trunkMesh, crownMesh, poleMesh, lanternMesh, domeMesh, coneMesh;
 
         static void BuildTrees(OsmData osm, Mats m, ChunkFn chunk, Stats stats)
         {
@@ -1612,7 +1679,7 @@ namespace MapsGame.EditorTools
             foreach (var w in osm.Ways)
             {
                 string hw = w.Tag("highway");
-                if (hw == null || IsPassage(w) || IsUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
+                if (hw == null || IsPassage(w) || IsUnderground(w) || IsPedestrianUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
                 if (!Drivable.Contains(hw) && hw != "pedestrian") continue;
                 var s = StyleFor(w, m);
                 if (s == null) continue;
@@ -1659,7 +1726,7 @@ namespace MapsGame.EditorTools
             foreach (var w in osm.Ways)
             {
                 string hw = w.Tag("highway");
-                if (hw == null || IsPassage(w) || IsUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
+                if (hw == null || IsPassage(w) || IsUnderground(w) || IsPedestrianUnderground(w) || IsBridge(w) || w.Is("area", "yes")) continue;
                 if (Drivable.Contains(hw) || hw == "pedestrian" || hw == "service") roads.Add(w);
             }
 
@@ -1678,19 +1745,27 @@ namespace MapsGame.EditorTools
                 return new Vector3(res.x, H(res) + RoadLevel, res.y);
             }
 
-            places.Add(new MissionPlace { name = "Grand'Place", position = Snap(Vector2.zero) });
-            foreach (var (osmName, label) in Landmarks)
+            places.Add(new MissionPlace { name = city.OriginLabel, position = Snap(Vector2.zero) });
+            foreach (var lm in city.Landmarks)
             {
-                List<Vector2> ring = null;
-                foreach (var w in osm.Ways) if (w.Tag("name") == osmName && w.Points.Count > 2) { ring = w.Points; break; }
-                if (ring == null)
-                    foreach (var r in osm.Relations) if (r.Tag("name") == osmName && r.Outers.Count > 0) { ring = r.Outers[0]; break; }
-                if (ring == null) continue;
-                var c = Vector2.zero;
-                foreach (var p in ring) c += p;
-                c /= ring.Count;
-                if (!GeoProjection.LocalBounds.Contains(c)) continue;
-                places.Add(new MissionPlace { name = label, position = Snap(c) });
+                Vector2? c = null;
+                if (lm.OsmName != null)
+                {
+                    List<Vector2> ring = null;
+                    foreach (var w in osm.Ways) if (w.Tag("name") == lm.OsmName && w.Points.Count >= 2) { ring = w.Points; break; }
+                    if (ring == null)
+                        foreach (var r in osm.Relations) if (r.Tag("name") == lm.OsmName && r.Outers.Count > 0) { ring = r.Outers[0]; break; }
+                    if (ring != null)
+                    {
+                        var sum = Vector2.zero;
+                        foreach (var p in ring) sum += p;
+                        c = sum / ring.Count;
+                    }
+                }
+                if (c == null && (lm.Lat != 0 || lm.Lon != 0)) c = GeoProjection.ToLocal(lm.Lat, lm.Lon);
+                if (c == null) { Debug.LogWarning($"[MapsGame] Lieu introuvable : {lm.Label}"); continue; }
+                if (!GeoProjection.LocalBounds.Contains(c.Value)) { Debug.LogWarning($"[MapsGame] Lieu hors zone : {lm.Label}"); continue; }
+                places.Add(new MissionPlace { name = lm.Label, position = Snap(c.Value) });
             }
         }
 

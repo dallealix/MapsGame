@@ -4,25 +4,33 @@ using UnityEngine;
 namespace MapsGame
 {
     /// <summary>
-    /// Zone de jeu et projection géographique locale.
-    /// Origine du monde (0,0,0) = Grand'Place de Lille. X = Est, Z = Nord, 1 unité = 1 mètre.
-    /// Sur ~1 km, une projection équirectangulaire locale est précise au centimètre.
+    /// Zone de jeu et projection géographique locale de la ville en cours.
+    /// Origine du monde (0,0,0) = point central de la ville (Grand'Place à Lille, place du Tertre à Montmartre).
+    /// X = Est, Z = Nord, 1 unité = 1 mètre. Sur ~1 km, la projection équirectangulaire locale est précise au centimètre.
     /// </summary>
     public static class GeoProjection
     {
-        // Emprise du Vieux-Lille (WGS84)
-        public const double South = 50.6355;
-        public const double West = 3.0560;
-        public const double North = 50.6470;
-        public const double East = 3.0710;
+        // Emprise de la zone (WGS84) : Vieux-Lille par défaut
+        public static double South = 50.6355;
+        public static double West = 3.0560;
+        public static double North = 50.6470;
+        public static double East = 3.0710;
 
-        // Origine : Grand'Place
-        public const double OriginLat = 50.63695;
-        public const double OriginLon = 3.06355;
+        // Origine
+        public static double OriginLat = 50.63695;
+        public static double OriginLon = 3.06355;
 
         const double EarthRadius = 6378137.0;
         const double Deg2Rad = Math.PI / 180.0;
-        static readonly double CosOriginLat = Math.Cos(OriginLat * Deg2Rad);
+        static double CosOriginLat = Math.Cos(OriginLat * Deg2Rad);
+
+        /// <summary>Change de ville : emprise et origine.</summary>
+        public static void Configure(double south, double west, double north, double east, double originLat, double originLon)
+        {
+            South = south; West = west; North = north; East = east;
+            OriginLat = originLat; OriginLon = originLon;
+            CosOriginLat = Math.Cos(OriginLat * Deg2Rad);
+        }
 
         public static Vector2 ToLocal(double lat, double lon)
         {

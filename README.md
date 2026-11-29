@@ -1,15 +1,18 @@
-# MapsGame : conduire dans le Vieux-Lille
+# MapsGame : conduire dans les vrais quartiers de France
 
-Jeu de conduite sous Unity 6 (URP) dont la carte reproduit les vraies rues et les vrais bâtiments du Vieux-Lille,
-générés à partir d'OpenStreetMap et des hauteurs de la BD TOPO de l'IGN.
+Jeu de conduite sous Unity 6 (URP) dont les cartes reproduisent les vraies rues, les vrais bâtiments et le vrai relief
+de deux quartiers, générés à partir d'OpenStreetMap et des données de l'IGN :
+
+- **Lille · Vieux-Lille** : rues pavées, brique flamande, ponts et parking souterrain de la Grand'Place.
+- **Paris · Montmartre** : la Butte (90 m de dénivelé), le Sacré-Cœur, la place du Tertre, les moulins, Pigalle.
 
 ## Démarrer
 
 1. Ouvrir le projet avec Unity 6000.3.10f1.
-2. Menu **MapsGame › Construire la scène Vieux-Lille** (environ 15 secondes ; la première fois, les textures
-   procédurales de `Assets/Textures` sont réutilisées, ou recréées avec « régénérer aussi les textures »).
-   Les maillages sont recréés dans `Assets/Generated/` (dossier non versionné).
-3. Ouvrir `Assets/Scenes/VieuxLille.unity` si besoin, puis Play.
+2. Menu **MapsGame › Tout construire (villes + menu principal)** (environ 30 secondes).
+   Les maillages sont recréés dans `Assets/Generated/<ville>/` (dossier non versionné).
+3. Ouvrir `Assets/Scenes/MainMenu.unity`, puis Play, et choisir la ville. En jeu, **Échap** ouvre la pause
+   (reprendre, revenir au menu principal, quitter).
 
 ## Commandes (clavier AZERTY ou QWERTY)
 
@@ -27,6 +30,7 @@ générés à partir d'OpenStreetMap et des hauteurs de la BD TOPO de l'IGN.
 | T | accélérer le temps (×60) |
 | N | passer au jour ou à la nuit |
 | H | afficher ou masquer l'aide |
+| Échap | pause et retour au menu principal |
 
 ## Contenu
 
@@ -34,7 +38,10 @@ générés à partir d'OpenStreetMap et des hauteurs de la BD TOPO de l'IGN.
 - Rues en pavés ou en asphalte avec marquage axial, places dallées, trottoirs, pelouses, canal, arbres, lampadaires.
 - Passages couverts sous les bâtiments (rez-de-chaussée ouvert).
 - Cycle jour/nuit (une journée = 24 minutes) : fenêtres et lampadaires allumés, phares et feux stop.
-- Six missions chronométrées entre lieux réels (Grand'Place, Vieille Bourse, Opéra, cathédrale de la Treille, Hospice Comtesse, portes de Gand et de Roubaix…), avec records sauvegardés.
+- Six missions chronométrées par ville entre lieux réels (Grand'Place, Vieille Bourse, cathédrale de la Treille… ;
+  Sacré-Cœur, place du Tertre, Moulin Rouge, Lapin Agile…), avec records sauvegardés.
+- Palette par ville : brique flamande à Lille, pierre de Paris et toits en zinc à Montmartre ; dôme pour le Sacré-Cœur.
+- Escaliers fermés aux voitures par des potelets.
 - Minicarte orientée nord avec l'objectif de mission.
 - Relief réel (IGN RGE ALTI, lissé) : sol, rues, places, bâtiments, arbres et lampadaires posés dessus.
 - Ponts (tablier, parapets, piles) d'après les voies OSM `bridge=yes`, praticables dessus et dessous.
@@ -44,16 +51,21 @@ générés à partir d'OpenStreetMap et des hauteurs de la BD TOPO de l'IGN.
 
 ## Données
 
-- Zone : sud 50.6355, ouest 3.0560, nord 50.6470, est 3.0710 (origine du monde : Grand'Place).
-- `Assets/MapData/vieux_lille_osm.json` : extraction Overpass (rues, bâtiments, sols, arbres).
-- `Assets/MapData/ign_batiments.json` : bâtiments BD TOPO avec hauteur mesurée.
-- `Assets/MapData/relief_rgealti.bil` : relief RGE ALTI (grille float32 960 × 1100, environ 2 m par pixel).
-- Menu **MapsGame › Télécharger les données (OSM + IGN)** pour rafraîchir les deux fichiers.
+Chaque ville a son dossier `Assets/MapData/<ville>/` :
+
+- `osm.json` : extraction Overpass (rues, bâtiments, sols, arbres).
+- `ign_batiments.json` : bâtiments BD TOPO avec hauteur mesurée.
+- `relief_rgealti.bil` : relief RGE ALTI (grille float32, environ 2 m par pixel).
+
+Les zones, lieux, missions et palettes sont définis dans `Assets/Scripts/Editor/CityCatalog.cs` ; une nouvelle ville
+s'ajoute en y décrivant sa zone, puis **MapsGame › Télécharger les données**.
 
 © contributeurs OpenStreetMap, données sous licence ODbL. © IGN BD TOPO et RGE ALTI, Licence Ouverte Etalab 2.0.
 
 ## Organisation du code
 
 - `Assets/Scripts/Runtime` : voiture (`CarController`), caméra (`CarFollowCamera`), HUD, projection géographique.
-- `Assets/Scripts/Editor` : lecture des données, triangulation, génération de la ville, construction de la voiture et de la scène.
+- `Assets/Scripts/Runtime` : aussi le menu principal (`MainMenu`), les missions, le cycle jour/nuit, la minicarte.
+- `Assets/Scripts/Editor` : catalogue des villes, lecture des données, triangulation, génération de la ville,
+  construction de la voiture, des scènes et du menu (`CityBuilderMenu`).
 - `Assets/Materials` : matériaux URP créés au premier lancement, modifiables à la main (ils ne sont pas écrasés).

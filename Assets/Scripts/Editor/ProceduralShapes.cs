@@ -29,6 +29,29 @@ namespace MapsGame.EditorTools
             return m;
         }
 
+        /// <summary>Cône de rayon r à la base (y=0), pointe à y=h.</summary>
+        public static Mesh Cone(int sides, float r, float h)
+        {
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+            float slope = r / h;
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / sides, a1 = (i + 1) * Mathf.PI * 2f / sides, am = (a0 + a1) * 0.5f;
+                var d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
+                var d1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
+                var nm = new Vector3(Mathf.Cos(am), slope, Mathf.Sin(am)).normalized;
+                int b = v.Count;
+                v.Add(d0 * r); v.Add(Vector3.up * h); v.Add(d1 * r);
+                n.Add(nm); n.Add(nm); n.Add(nm);
+                uv.Add(new Vector2(0f, 0f)); uv.Add(new Vector2(0.5f, 1f)); uv.Add(new Vector2(1f, 0f));
+                t.Add(b); t.Add(b + 1); t.Add(b + 2);
+            }
+            var m = new Mesh();
+            m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+            m.RecalculateBounds();
+            return m;
+        }
+
         /// <summary>Sphère UV centrée à l'origine.</summary>
         public static Mesh Sphere(int segments, int rings, float r)
         {

@@ -168,13 +168,15 @@ namespace MapsGame.EditorTools
 
     public static class GeneratedAssets
     {
-        public const string Folder = "Assets/Generated/VieuxLille";
+        public static string Folder = "Assets/Generated/VieuxLille";
 
-        public static void Reset()
+        /// <summary>Vide (ou crée) le dossier des maillages générés de la ville.</summary>
+        public static void Reset(CityDefinition city)
         {
+            Folder = city.GeneratedFolder;
             if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder);
             if (!AssetDatabase.IsValidFolder("Assets/Generated")) AssetDatabase.CreateFolder("Assets", "Generated");
-            AssetDatabase.CreateFolder("Assets/Generated", "VieuxLille");
+            AssetDatabase.CreateFolder("Assets/Generated", city.Id);
         }
 
         public static Mesh Save(Mesh mesh)
@@ -183,6 +185,6 @@ namespace MapsGame.EditorTools
             return mesh;
         }
 
-        public static string DataPath(string file) => Path.Combine(Application.dataPath, "MapData", file);
+        public static string DataPath(CityDefinition city, string file) => Path.Combine(Application.dataPath, "MapData", city.Id, file);
     }
 }

@@ -6,11 +6,14 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/MainMenu.unity
+    guid: 8d173faf0ec04764eaac64dc3479ec00
+  - enabled: 1
     path: Assets/Scenes/VieuxLille.unity
     guid: 009f2215b44ec4242adf0db6a401f5f1
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Scenes/Montmartre.unity
+    guid: 973bb4adf88ee2a43826f6a4528f6651
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

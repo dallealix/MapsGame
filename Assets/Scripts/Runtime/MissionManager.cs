@@ -12,6 +12,16 @@ namespace MapsGame
         public Vector3 position;
     }
 
+    /// <summary>Mission décrite par la liste de ses étapes (noms de lieux).</summary>
+    [Serializable]
+    public class MissionDefinition
+    {
+        public string key;
+        public string title;
+        public string description;
+        public string[] steps;
+    }
+
     /// <summary>
     /// Missions chronométrées entre lieux réels du Vieux-Lille.
     /// Tab : liste des missions, 1 à 9 : lancer, Échap : abandonner.
@@ -21,6 +31,10 @@ namespace MapsGame
     {
         public CarController car;
         public MissionPlace[] places = Array.Empty<MissionPlace>();
+        public MissionDefinition[] definitions = Array.Empty<MissionDefinition>();
+        [Tooltip("Identifiant de la ville, pour séparer les records.")]
+        public string cityId = "VieuxLille";
+        public string districtLabel = "le Vieux-Lille";
         public Material beaconMaterial;
         public float reachRadius = 9f;
         [Tooltip("Vitesse moyenne en ville utilisée pour calculer le temps imparti (km/h).")]
@@ -89,26 +103,15 @@ namespace MapsGame
         void BuildMissions()
         {
             missions.Clear();
-            Add("livraison_cathedrale", "Livraison à la cathédrale",
-                "Un colis urgent à porter de la Grand'Place à la cathédrale de la Treille.",
-                "Grand'Place", "Cathédrale de la Treille");
-            Add("opera_gand", "De l'Opéra à la Porte de Gand",
-                "Une course à travers les rues pavées jusqu'à la vieille porte de la ville.",
-                "Opéra de Lille", "Porte de Gand");
-            Add("tour_places", "Le tour des places",
-                "Grand'Place, place aux Oignons, place Louise-de-Bettignies, place du Concert, puis retour.",
-                "Grand'Place", "Place aux Oignons", "Place Louise-de-Bettignies", "Place du Concert", "Grand'Place");
-            Add("portes", "Les portes de la ville",
-                "De la Porte de Roubaix à la Porte de Gand, en passant par l'Hospice Comtesse.",
-                "Porte de Roubaix", "Hospice Comtesse", "Porte de Gand");
-            Add("eglises", "Le circuit des églises",
-                "Saint-Maurice, la cathédrale de la Treille puis Sainte-Catherine.",
-                "Église Saint-Maurice", "Cathédrale de la Treille", "Église Sainte-Catherine");
-            Add("grand_tour", "Le grand tour du Vieux-Lille",
-                "Vieille Bourse, Opéra, Hospice Comtesse, Treille, Palais Rihour : le Vieux-Lille en une course.",
-                "Vieille Bourse", "Opéra de Lille", "Hospice Comtesse", "Place Louise-de-Bettignies",
-                "Cathédrale de la Treille", "Palais Rihour", "Grand'Place");
+            foreach (var d in definitions)
+                if (d != null && d.steps != null && d.steps.Length >= 2)
+                    Add(d.key, d.title, d.description, d.steps);
         }
+
+        string RecordKey(string key) => cityId == "VieuxLille" ? "mission_best_" + key : $"mission_best_{cityId}_{key}";
+
+        /// <summary>Aucune mission ni liste ouverte (Échap peut servir au menu pause).</summary>
+        public bool IsIdle => state == State.Idle;
 
         void Update()
         {
@@ -174,7 +177,7 @@ namespace MapsGame
             state = State.Result;
             if (success)
             {
-                string key = "mission_best_" + current.Key;
+                string key = RecordKey(current.Key);
                 float best = PlayerPrefs.GetFloat(key, float.MaxValue);
                 bool record = elapsed < best;
                 if (record) { PlayerPrefs.SetFloat(key, elapsed); PlayerPrefs.Save(); }
@@ -235,11 +238,11 @@ namespace MapsGame
                 float w = 620, h = 90 + missions.Count * 62;
                 var r = new Rect(cx - w / 2, Screen.height / 2f - h / 2, w, h);
                 GUI.Box(r, GUIContent.none, box);
-                GUI.Label(new Rect(r.x, r.y + 14, w, 32), "Missions dans le Vieux-Lille", title);
+                GUI.Label(new Rect(r.x, r.y + 14, w, 32), "Missions dans " + districtLabel, title);
                 for (int i = 0; i < missions.Count; i++)
                 {
                     var m = missions[i];
-                    float best = PlayerPrefs.GetFloat("mission_best_" + m.Key, -1f);
+                    float best = PlayerPrefs.GetFloat(RecordKey(m.Key), -1f);
                     string rec = best > 0f ? $"   record {FormatTime(best)}" : "";
                     GUI.Label(new Rect(r.x + 24, r.y + 60 + i * 62, w - 48, 60),
                         $"<b>{i + 1}. {m.Title}</b>   <color=#ffd34d>{FormatTime(m.TimeLimit)}</color><color=#9fe08f>{rec}</color>\n<size=13>{m.Description}</size>",

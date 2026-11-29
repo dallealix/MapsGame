@@ -7,13 +7,20 @@ namespace MapsGame.EditorTools
 {
     /// <summary>
     /// Modèle numérique de terrain IGN RGE ALTI (sol nu, sans bâtiments), grille float32 « BIL »
-    /// téléchargée par le service WMS de la Géoplateforme. Hauteurs relatives à la Grand'Place.
+    /// téléchargée par le service WMS de la Géoplateforme. Hauteurs relatives à l'origine de la ville.
     /// </summary>
     public class Heightmap
     {
         public const string File = "relief_rgealti.bil";
-        public const double South = 50.6315, West = 3.0500, North = 50.6510, East = 3.0770;
-        public const int Width = 960, Height = 1100;
+        // Emprise et taille de la grille de la ville en cours (voir Configure)
+        public static double South = 50.6315, West = 3.0500, North = 50.6510, East = 3.0770;
+        public static int Width = 960, Height = 1100;
+
+        public static void Configure(CityDefinition city)
+        {
+            South = city.DemSouth; West = city.DemWest; North = city.DemNorth; East = city.DemEast;
+            Width = city.DemWidth; Height = city.DemHeight;
+        }
 
         float[] data;
         public float BaseElevation { get; private set; }
