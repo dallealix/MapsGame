@@ -98,14 +98,42 @@ namespace MapsGame.EditorTools
             return Raw(lat, lon) - BaseElevation;
         }
 
-        /// <summary>Hauteur du sol (m) au point local (x, z), relative à la Grand'Place, creusements compris.</summary>
+        /// <summary>Hauteur du sol (m) au point local (x, z), relative à l'origine, creusements et remblais compris.</summary>
         public float At(Vector2 p)
         {
             float h = AtBase(p);
+            foreach (var f in fills)
+                if (f.Bounds.Contains(p)) h = Mathf.Max(h, f.Eval(p, h));
             foreach (var c in carves)
                 if (c.Bounds.Contains(p)) h = Mathf.Min(h, c.Eval(p, h));
             return h;
         }
+
+        /// <summary>
+        /// Remblai à l'entrée d'un pont : la rue monte doucement jusqu'au niveau du tablier
+        /// au lieu de buter contre lui (ravin sous le pont dans le relief).
+        /// </summary>
+        public class Fill
+        {
+            public Vector2 A, Dir;     // culée, direction vers l'extérieur du pont
+            public float Length, HalfWidth, Fade, Top;
+            public Rect Bounds;
+
+            public float Eval(Vector2 p, float h)
+            {
+                var rel = p - A;
+                float s = Vector2.Dot(rel, Dir);
+                if (s < -0.5f || s > Length) return h;
+                float lateral = Mathf.Abs(Geo2D.Cross(Dir, rel));
+                if (lateral > HalfWidth + Fade) return h;
+                float along = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(s / Length));
+                float side = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(HalfWidth, HalfWidth + Fade, lateral));
+                return Mathf.Lerp(h, Top, along * side);
+            }
+        }
+
+        readonly List<Fill> fills = new List<Fill>();
+        public void AddFill(Fill f) => fills.Add(f);
 
         /// <summary>
         /// Creusement le long d'une rue qui passe sous un pont : la chaussée descend jusqu'à
@@ -145,6 +173,11 @@ namespace MapsGame.EditorTools
             foreach (var c in carves)
             {
                 var b = c.Bounds;
+                if (p.x >= b.xMin - pad && p.x <= b.xMax + pad && p.y >= b.yMin - pad && p.y <= b.yMax + pad) return true;
+            }
+            foreach (var f in fills)
+            {
+                var b = f.Bounds;
                 if (p.x >= b.xMin - pad && p.x <= b.xMax + pad && p.y >= b.yMin - pad && p.y <= b.yMax + pad) return true;
             }
             return false;

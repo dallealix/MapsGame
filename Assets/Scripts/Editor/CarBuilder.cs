@@ -109,7 +109,8 @@ namespace MapsGame.EditorTools
             spring.targetPosition = 0.5f;
             wc.suspensionSpring = spring;
             var fwd = wc.forwardFriction;
-            fwd.stiffness = 1.5f;
+            fwd.stiffness = 1.6f;
+            fwd.asymptoteValue = 0.8f; // garde de l'adhérence même en patinant (côtes raides)
             wc.forwardFriction = fwd;
             var side = wc.sidewaysFriction;
             side.stiffness = 1.6f;

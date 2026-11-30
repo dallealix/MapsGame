@@ -72,7 +72,8 @@ namespace MapsGame.EditorTools
             public Material[] Walls;
             public float[] WallWeight;
             public Material RoofSlate, RoofTile, RoofZinc, Stone, StoneParis, Soffit;
-            public float[] RoofWeight;
+            public float[] RoofWeight, TallWallWeight;
+            public Material FlatRoof;
             public Material ReligiousWall;
 
             public Mats(CityDefinition city, bool regenerateTextures)
@@ -120,7 +121,14 @@ namespace MapsGame.EditorTools
                 StoneParis = MaterialLibrary.Textured("Facade_PierreParis", T("Facade_PierreParis", () => TextureFactory.Facade("Facade_PierreParis", TextureFactory.Wall.Stone, new Color(0.86f, 0.81f, 0.70f), 26)), 1f);
                 Step("zinc", 0.3f);
                 RoofZinc = MaterialLibrary.Textured("Toit_Zinc", T("Toit_Zinc", () => TextureFactory.Ground("Toit_Zinc", TextureFactory.Surface.Zinc, new Color(0.56f, 0.59f, 0.62f), 19)), 0.7f);
-                Walls = new[] { brickRed, brickDark, cream, ochre, Stone, StoneParis };
+                Step("façades américaines", 0.32f);
+                var glass = MaterialLibrary.Textured("Facade_Verre", T("Facade_Verre", () => TextureFactory.CurtainWall("Facade_Verre", new Color(0.36f, 0.48f, 0.58f), 27)), 1f);
+                var stuccoBlue = MaterialLibrary.Textured("Facade_StucBleu", T("Facade_StucBleu", () => TextureFactory.Facade("Facade_StucBleu", TextureFactory.Wall.Plaster, new Color(0.70f, 0.78f, 0.84f), 28)), 1f);
+                var stuccoWhite = MaterialLibrary.Textured("Facade_StucBlanc", T("Facade_StucBlanc", () => TextureFactory.Facade("Facade_StucBlanc", TextureFactory.Wall.Plaster, new Color(0.92f, 0.91f, 0.87f), 29)), 1f);
+                var brickBrown = MaterialLibrary.Textured("Facade_BriqueBrune", T("Facade_BriqueBrune", () => TextureFactory.Facade("Facade_BriqueBrune", TextureFactory.Wall.Brick, new Color(0.47f, 0.32f, 0.25f), 30)), 1f);
+                FlatRoof = MaterialLibrary.Textured("Toit_Plat", T("Toit_Plat", () => TextureFactory.Ground("Toit_Plat", TextureFactory.Surface.Asphalt, new Color(0.46f, 0.46f, 0.45f), 31)), 0.3f);
+                Walls = new[] { brickRed, brickDark, cream, ochre, Stone, StoneParis, glass, stuccoBlue, stuccoWhite, brickBrown };
+                TallWallWeight = city.TallWallWeights;
                 WallWeight = city.WallWeights;
                 RoofWeight = city.RoofWeights;
                 ReligiousWall = Walls[Mathf.Clamp(city.ReligiousWall, 0, Walls.Length - 1)];
@@ -148,13 +156,14 @@ namespace MapsGame.EditorTools
                 return RoofSlate;
             }
 
-            public Material WallFor(long id)
+            public Material WallFor(long id, float height = 0f)
             {
+                var weights = height >= 40f && TallWallWeight != null ? TallWallWeight : WallWeight;
                 float r = Hash01(id, 17);
                 float acc = 0f;
-                for (int i = 0; i < Walls.Length; i++)
+                for (int i = 0; i < Walls.Length && i < weights.Length; i++)
                 {
-                    acc += WallWeight[i];
+                    acc += weights[i];
                     if (r <= acc) return Walls[i];
                 }
                 return Walls[0];
@@ -164,10 +173,10 @@ namespace MapsGame.EditorTools
         public class Stats
         {
             public int Buildings, BuildingsIgn, BuildingsOsmHeight, PitchedRoofs, Passages, Roads, Areas, Trees, Lamps, Places;
-            public int Bridges, Tunnels, WaterAreas, Underpasses;
+            public int Bridges, Tunnels, WaterAreas, Underpasses, BuildingParts;
             public float MinHeight = float.MaxValue, MaxHeight = float.MinValue;
             public override string ToString() =>
-                $"{Buildings} bâtiments (hauteur IGN : {BuildingsIgn}, OSM : {BuildingsOsmHeight}, toits à pans : {PitchedRoofs}, passages : {Passages}), " +
+                $"{Buildings} bâtiments ({BuildingParts} parties de gratte-ciel, hauteur IGN : {BuildingsIgn}, OSM : {BuildingsOsmHeight}, toits à pans : {PitchedRoofs}, passages : {Passages}), " +
                 $"{Roads} voies, {Bridges} ponts ({Underpasses} rues creusées dessous), {Tunnels} voies souterraines, {Areas} surfaces, {WaterAreas} plans d'eau, {Trees} arbres, {Lamps} lampadaires, " +
                 $"{Places} lieux de mission, relief de {MinHeight:0.0} à {MaxHeight:0.0} m autour de l'origine";
         }
@@ -876,7 +885,10 @@ namespace MapsGame.EditorTools
         {
             int n = pts.Count;
             float total = Mathf.Max(dist[n - 1], 0.01f);
-            float h0 = hm.AtBase(pts[0]), h1 = hm.AtBase(pts[n - 1]);
+            // Culées : niveau de la rue un peu avant le pont (le relief peut plonger au bord d'un ravin)
+            var out0 = (pts[0] - pts[1]).normalized; var out1 = (pts[n - 1] - pts[n - 2]).normalized;
+            float h0 = Mathf.Max(hm.AtBase(pts[0]), hm.AtBase(pts[0] + out0 * 8f));
+            float h1 = Mathf.Max(hm.AtBase(pts[n - 1]), hm.AtBase(pts[n - 1] + out1 * 8f));
             var deck = new float[n];
             for (int i = 0; i < n; i++) deck[i] = Mathf.Max(Mathf.Lerp(h0, h1, dist[i] / total), hm.AtBase(pts[i]));
             return deck;
@@ -925,6 +937,18 @@ namespace MapsGame.EditorTools
                 for (int i = 1; i < bpts.Count; i++) dist[i] = dist[i - 1] + Vector2.Distance(bpts[i - 1], bpts[i]);
                 var deck = DeckProfile(bpts, dist);
                 float bridgeHalf = StyleFor(br, m).Value.Width * 0.5f + 0.3f;
+
+                // Remblais aux deux bouts : la rue rejoint le tablier sans marche
+                int nb = bpts.Count;
+                foreach (var (end, next, top) in new[] { (bpts[0], bpts[1], deck[0]), (bpts[nb - 1], bpts[nb - 2], deck[nb - 1]) })
+                {
+                    var dirOut = (end - next).normalized;
+                    var fill = new Heightmap.Fill { A = end, Dir = dirOut, Length = 14f, HalfWidth = bridgeHalf + 1.5f, Fade = 3f, Top = top };
+                    var far = end + dirOut * fill.Length;
+                    float pad = fill.HalfWidth + fill.Fade;
+                    fill.Bounds = Rect.MinMaxRect(Mathf.Min(end.x, far.x) - pad, Mathf.Min(end.y, far.y) - pad, Mathf.Max(end.x, far.x) + pad, Mathf.Max(end.y, far.y) + pad);
+                    hm.AddFill(fill);
+                }
 
                 foreach (var w in surface)
                 {
@@ -1080,8 +1104,16 @@ namespace MapsGame.EditorTools
                 var k0 = Key(raw[0]); var k1 = Key(raw[raw.Count - 1]);
                 plan.StartDead = dist[k0] > 0f && uses[k0] == 1;
                 plan.EndDead = dist[k1] > 0f && uses[k1] == 1;
+                bool through = da == 0f && db == 0f && total > 80f;
+                float h0 = H(pts[0]), h1 = H(pts[pts.Count - 1]);
+                float acc2 = 0f;
                 for (int i = 0; i < pts.Count; i++)
-                    plan.Floor[i] = H(pts[i]) - Mathf.Min(TunnelMaxDepth, d[i] * TunnelRampSlope);
+                {
+                    if (i > 0) acc2 += Vector2.Distance(pts[i - 1], pts[i]);
+                    float ramp = H(pts[i]) - Mathf.Min(TunnelMaxDepth, d[i] * TunnelRampSlope);
+                    // Tunnel sous une colline (Broadway à San Francisco) : sol rectiligne d'une entrée à l'autre
+                    plan.Floor[i] = through ? Mathf.Min(H(pts[i]), Mathf.Lerp(h0, h1, acc2 / total)) : ramp;
+                }
                 plans.Add(plan);
             }
 
@@ -1328,39 +1360,114 @@ namespace MapsGame.EditorTools
 
         static void BuildBuildings(OsmData osm, IgnData ign, Mats m, ChunkFn chunk, Stats stats, FootprintIndex footprints)
         {
-            // Points des passages sous bâtiments (rues couvertes) : ces bâtiments ont un rez-de-chaussée ouvert
-            var passagePoints = new List<Vector2>();
+            // Tronçons des passages sous bâtiments (rues couvertes) : seul le couloir du passage est ouvert
+            var passages = new List<(Vector2 a, Vector2 b, float hw)>();
             foreach (var w in osm.Ways)
             {
                 if (!IsPassage(w)) continue;
-                for (int i = 0; i < w.Points.Count; i++)
-                {
-                    passagePoints.Add(w.Points[i]);
-                    if (i > 0) passagePoints.Add((w.Points[i] + w.Points[i - 1]) * 0.5f);
-                }
+                var st = StyleFor(w, m);
+                float hw = (st?.Width ?? 3f) * 0.5f + 0.2f;
+                for (int i = 1; i < w.Points.Count; i++) passages.Add((w.Points[i - 1], w.Points[i], hw));
+            }
+
+            // Gratte-ciel décrits par parties (building:part) : les parties remplacent le contour
+            partCentroids.Clear();
+            var partElements = new List<(OsmElement e, List<(List<Vector2>, List<List<Vector2>>)> rings)>();
+            if (city.UseBuildingParts)
+            {
+                foreach (var w in osm.Ways)
+                    if (w.Has("building:part") && !w.Is("building:part", "no") && w.IsClosed)
+                        partElements.Add((w, new List<(List<Vector2>, List<List<Vector2>>)> { (w.Points, null) }));
+                foreach (var r in osm.Relations)
+                    if (r.Has("building:part") && !r.Is("building:part", "no"))
+                        partElements.Add((r, GroupRings(r)));
+                foreach (var (_, rings) in partElements)
+                    foreach (var (o, _) in rings)
+                    {
+                        var c = Vector2.zero;
+                        foreach (var p in o) c += p;
+                        c /= o.Count;
+                        var k = Vector2Int.FloorToInt(c / 40f);
+                        if (!partCentroids.TryGetValue(k, out var l)) partCentroids[k] = l = new List<Vector2>();
+                        l.Add(c);
+                    }
             }
 
             foreach (var w in osm.Ways)
             {
                 if (!w.Has("building") || w.Is("building", "no") || !w.IsClosed) continue;
-                AddBuilding(w, new List<(List<Vector2>, List<List<Vector2>>)> { (w.Points, null) }, ign, m, chunk, stats, footprints, passagePoints);
+                AddBuilding(w, new List<(List<Vector2>, List<List<Vector2>>)> { (w.Points, null) }, ign, m, chunk, stats, footprints, passages);
             }
             foreach (var r in osm.Relations)
             {
                 if (!r.Has("building") || r.Is("building", "no")) continue;
-                AddBuilding(r, GroupRings(r), ign, m, chunk, stats, footprints, passagePoints);
+                AddBuilding(r, GroupRings(r), ign, m, chunk, stats, footprints, passages);
             }
+            foreach (var (e, rings) in partElements) AddBuildingPart(e, rings, m, chunk, stats);
+        }
+
+        static readonly Dictionary<Vector2Int, List<Vector2>> partCentroids = new Dictionary<Vector2Int, List<Vector2>>();
+
+        static bool HasParts(List<Vector2> outer)
+        {
+            if (partCentroids.Count == 0) return false;
+            var bb = Geo2D.BoundsOf(new List<List<Vector2>> { outer });
+            var min = Vector2Int.FloorToInt(bb.min / 40f); var max = Vector2Int.FloorToInt(bb.max / 40f);
+            for (int x = min.x; x <= max.x; x++)
+            for (int y = min.y; y <= max.y; y++)
+                if (partCentroids.TryGetValue(new Vector2Int(x, y), out var l))
+                    foreach (var c in l)
+                        if (bb.Contains(c) && Geo2D.PointInPolygon(c, outer)) return true;
+            return false;
+        }
+
+        /// <summary>Partie de gratte-ciel : prisme entre min_height et height (toit plat).</summary>
+        static void AddBuildingPart(OsmElement e, List<(List<Vector2> outer, List<List<Vector2>> holes)> rings, Mats m, ChunkFn chunk, Stats stats)
+        {
+            float? height = OsmData.ParseMeters(e.Tag("height"));
+            var levels = OsmData.ParseMeters(e.Tag("building:levels"));
+            if (height == null && levels.HasValue) height = levels.Value * 3.4f;
+            float top = Mathf.Min(height ?? city.DefaultBuildingHeight, city.MaxBuildingHeight);
+            float? minH = OsmData.ParseMeters(e.Tag("min_height"));
+            var minLevel = OsmData.ParseMeters(e.Tag("building:min_level"));
+            if (minH == null && minLevel.HasValue) minH = minLevel.Value * 3.4f;
+            float bottom = minH ?? 0f;
+            if (top <= bottom + 0.5f) return;
+            var wall = m.WallFor(e.Id, top);
+            foreach (var (outerRaw, holes) in rings)
+            {
+                var outer = Geo2D.CleanRing(outerRaw);
+                if (outer.Count < 3) continue;
+                if (Geo2D.SignedArea(outer) < 0f) outer.Reverse();
+                float gMin = float.MaxValue, gSum = 0f;
+                foreach (var p in outer) { float g = H(p); gMin = Mathf.Min(gMin, g); gSum += g; }
+                float ground = gSum / outer.Count;
+                float baseY = bottom > 0.5f ? ground + bottom : gMin - 0.3f;
+                float topY = ground + top;
+                var b = chunk(LayerBuildings, outer[0]);
+                AddPolygon(b, m.FlatRoof, outer, holes, _ => topY, TextureFactory.RoofTile);
+                if (bottom > 0.5f) AddPolygon(b, wall, outer, holes, _ => baseY, TextureFactory.GroundTile, faceDown: true);
+                AddWalls(b, wall, outer, baseY, ground, _ => topY);
+                if (holes != null)
+                    foreach (var hole in holes)
+                    {
+                        var hc = Geo2D.CleanRing(hole);
+                        if (hc.Count < 3) continue;
+                        if (Geo2D.SignedArea(hc) > 0f) hc.Reverse();
+                        AddWalls(b, wall, hc, baseY, ground, _ => topY);
+                    }
+            }
+            stats.BuildingParts++;
         }
 
         static void AddBuilding(OsmElement e, List<(List<Vector2> outer, List<List<Vector2>> holes)> parts,
-            IgnData ign, Mats m, ChunkFn chunk, Stats stats, FootprintIndex footprints, List<Vector2> passagePoints)
+            IgnData ign, Mats m, ChunkFn chunk, Stats stats, FootprintIndex footprints, List<(Vector2 a, Vector2 b, float hw)> passages)
         {
             string type = e.Tag("building");
             if (e.Is("location", "underground") || type == "roof" || type == "ruins") return;
             if (LayerOf(e) < 0) return;
 
             bool religious = type == "church" || type == "cathedral" || type == "chapel" || e.Is("amenity", "place_of_worship");
-            var wall = religious ? m.ReligiousWall : m.WallFor(e.Id);
             var roofMat = religious ? m.RoofSlate : m.RoofFor(e.Id);
 
             foreach (var (outerRaw, holes) in parts)
@@ -1374,6 +1481,7 @@ namespace MapsGame.EditorTools
                 var tris = new List<int>();
                 if (!Geo2D.Triangulate(outer, holes, verts, tris)) continue;
                 footprints.Add(outer);
+                if (city.UseBuildingParts && HasParts(outer)) continue; // dessiné par ses parties
 
                 Vector2 inside = verts[0];
                 float best = -1f;
@@ -1390,6 +1498,7 @@ namespace MapsGame.EditorTools
                 float ground = gSum / outer.Count;
 
                 var h = HeightFor(e, ign, inside, stats);
+                var wall = religious ? m.ReligiousWall : m.WallFor(e.Id, h.gutter);
 
                 // Hautes églises : murs limités à 22 m, puis dôme ou flèche jusqu'à la hauteur mesurée
                 float spireTop = 0f;
@@ -1399,43 +1508,70 @@ namespace MapsGame.EditorTools
                     h = (Mathf.Min(h.gutter, 22f), Mathf.Min(h.roof, 6f));
                 }
 
-                float baseY = gMin - 0.3f;
-                bool passage = false;
+                float groundBase = gMin - 0.3f;
+                bool noHoles = holes == null || holes.Count == 0;
+
+                // Passage sous le bâtiment : on découpe l'emprise en trois. Les deux côtés restent posés au sol,
+                // seule la bande au-dessus du passage est surélevée (avant, tout le bâtiment flottait d'un étage).
+                var pieces = new List<(List<Vector2> ring, float baseY, bool raised)> { (outer, groundBase, false) };
                 if (h.gutter > PassageClearance + 2.5f)
                 {
                     var bounds = Geo2D.BoundsOf(new List<List<Vector2>> { outer });
-                    foreach (var p in passagePoints)
+                    foreach (var ps in passages)
                     {
-                        if (!bounds.Contains(p) || !Geo2D.PointInPolygon(p, outer)) continue;
-                        baseY = ground + PassageClearance;
-                        passage = true;
+                        var mid = (ps.a + ps.b) * 0.5f;
+                        bool crosses = (bounds.Contains(mid) && Geo2D.PointInPolygon(mid, outer)) ||
+                                       (bounds.Contains(ps.a) && Geo2D.PointInPolygon(ps.a, outer)) ||
+                                       (bounds.Contains(ps.b) && Geo2D.PointInPolygon(ps.b, outer));
+                        if (!crosses || (ps.b - ps.a).sqrMagnitude < 0.01f) continue;
                         stats.Passages++;
+                        float raisedBase = ground + PassageClearance;
+                        if (!noHoles) { pieces = new List<(List<Vector2>, float, bool)> { (outer, raisedBase, true) }; break; }
+                        var dir = (ps.b - ps.a).normalized;
+                        var nrm = new Vector2(-dir.y, dir.x);
+                        var lineL = ps.a + nrm * ps.hw; var lineR = ps.a - nrm * ps.hw;
+                        var left = ClipHalfPlane(outer, lineL, nrm);
+                        var right = ClipHalfPlane(outer, lineR, -nrm);
+                        var middle = ClipHalfPlane(ClipHalfPlane(outer, lineR, nrm), lineL, -nrm);
+                        pieces.Clear();
+                        foreach (var (ring, raised) in new[] { (left, false), (right, false), (middle, true) })
+                        {
+                            var c = Geo2D.CleanRing(ring);
+                            if (c.Count < 3 || Mathf.Abs(Geo2D.SignedArea(c)) < 1f) continue;
+                            if (Geo2D.SignedArea(c) < 0f) c.Reverse();
+                            pieces.Add((c, raised ? raisedBase : groundBase, raised));
+                        }
                         break;
                     }
                 }
 
-                bool pitched = (holes == null || holes.Count == 0) &&
-                               TryPitchedRoof(b, roofMat, wall, outer, ground + h.gutter, h.roof, baseY, ground);
-                if (pitched)
+                // Le toit est calculé sur l'emprise entière pour que les morceaux se raccordent
+                OrientedBox(outer, out var roofCenter, out var roofAxis, out _, out float roofHalfShort);
+                foreach (var (ring, baseY, raised) in pieces)
                 {
-                    stats.PitchedRoofs++;
+                    bool pitched = noHoles &&
+                                   TryPitchedRoof(b, roofMat, wall, ring, ground + h.gutter, h.roof, baseY, ground, roofCenter, roofAxis, roofHalfShort);
+                    if (pitched)
+                    {
+                        stats.PitchedRoofs++;
+                    }
+                    else
+                    {
+                        float top = ground + h.gutter + Mathf.Min(h.roof, 8f) * 0.4f;
+                        var roofHoles = ring == outer ? holes : null;
+                        AddPolygon(b, city.FlatRoofs ? m.FlatRoof : roofMat, ring, roofHoles, _ => top, TextureFactory.RoofTile);
+                        AddWalls(b, wall, ring, baseY, ground, _ => top);
+                        if (roofHoles != null)
+                            foreach (var hole in roofHoles)
+                            {
+                                var hc = Geo2D.CleanRing(hole);
+                                if (hc.Count < 3) continue;
+                                if (Geo2D.SignedArea(hc) > 0f) hc.Reverse();
+                                AddWalls(b, wall, hc, baseY, ground, _ => top);
+                            }
+                    }
+                    if (raised) AddPolygon(b, m.Soffit, ring, ring == outer ? holes : null, _ => baseY, TextureFactory.GroundTile, faceDown: true);
                 }
-                else
-                {
-                    float top = ground + h.gutter + Mathf.Min(h.roof, 8f) * 0.4f;
-                    AddPolygon(b, roofMat, outer, holes, _ => top, TextureFactory.RoofTile);
-                    AddWalls(b, wall, outer, baseY, ground, _ => top);
-                    if (holes != null)
-                        foreach (var hole in holes)
-                        {
-                            var hc = Geo2D.CleanRing(hole);
-                            if (hc.Count < 3) continue;
-                            if (Geo2D.SignedArea(hc) > 0f) hc.Reverse();
-                            AddWalls(b, wall, hc, baseY, ground, _ => top);
-                        }
-                }
-
-                if (passage) AddPolygon(b, m.Soffit, outer, holes, _ => baseY, TextureFactory.GroundTile, faceDown: true);
 
                 if (spireTop > 0f)
                 {
@@ -1474,7 +1610,7 @@ namespace MapsGame.EditorTools
             if (h.HasValue && h.Value > 2f)
             {
                 stats.BuildingsOsmHeight++;
-                return (Mathf.Min(h.Value, 120f), 0f);
+                return (Mathf.Min(h.Value, city.MaxBuildingHeight), 0f);
             }
             var ib = ign.FindAt(inside);
             if (ib != null && ib.Height > 1.5f)
@@ -1482,12 +1618,13 @@ namespace MapsGame.EditorTools
                 stats.BuildingsIgn++;
                 return (Mathf.Min(ib.Height, 110f), Mathf.Min(ib.RoofHeight, 25f));
             }
+            float defRoof = city.FlatRoofs ? 0f : 3f;
             var levels = OsmData.ParseMeters(e.Tag("building:levels"));
-            if (levels.HasValue && levels.Value > 0f) return (levels.Value * 3.2f + 1f, 3f);
+            if (levels.HasValue && levels.Value > 0f) return (Mathf.Min(levels.Value * 3.2f + 1f, 200f), defRoof);
             string type = e.Tag("building");
             if (type == "church" || type == "cathedral") return (18f, 8f);
             if (type == "garage" || type == "shed" || type == "kiosk") return (3f, 0f);
-            return (9f, 3f);
+            return (city.DefaultBuildingHeight, defRoof);
         }
 
         /// <summary>
@@ -1495,10 +1632,9 @@ namespace MapsGame.EditorTools
         /// (pignons sur rue, typique des maisons lilloises). Les murs pignons suivent la pente.
         /// </summary>
         static bool TryPitchedRoof(MeshBuilder b, Material roofMat, Material wallMat, List<Vector2> ring,
-            float gutterY, float roofH, float baseY, float ground)
+            float gutterY, float roofH, float baseY, float ground, Vector2 center, Vector2 axis, float halfShort)
         {
             if (roofH < 1.2f) return false;
-            OrientedBox(ring, out var center, out var axis, out float halfLong, out float halfShort);
             if (halfShort < 2f || halfShort > 15f) return false;
             roofH = Mathf.Min(roofH, halfShort * 1.6f, 12f);
 

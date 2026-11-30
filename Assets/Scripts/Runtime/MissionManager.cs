@@ -17,8 +17,10 @@ namespace MapsGame
     public class MissionDefinition
     {
         public string key;
-        public string title;
-        public string description;
+        public string title;          // français
+        public string description;    // français
+        public string titleEn;
+        public string descriptionEn;
         public string[] steps;
     }
 
@@ -35,6 +37,7 @@ namespace MapsGame
         [Tooltip("Identifiant de la ville, pour séparer les records.")]
         public string cityId = "VieuxLille";
         public string districtLabel = "le Vieux-Lille";
+        public string districtLabelEn = "Vieux-Lille";
         public Material beaconMaterial;
         public float reachRadius = 9f;
         [Tooltip("Vitesse moyenne en ville utilisée pour calculer le temps imparti (km/h).")]
@@ -42,7 +45,9 @@ namespace MapsGame
 
         class Mission
         {
-            public string Key, Title, Description;
+            public string Key, TitleFr, DescriptionFr, TitleEn, DescriptionEn;
+            public string Title => Loc.T(TitleEn, TitleFr);
+            public string Description => Loc.T(DescriptionEn, DescriptionFr);
             public List<MissionPlace> Steps = new List<MissionPlace>();
             public float TimeLimit;
         }
@@ -83,9 +88,10 @@ namespace MapsGame
             return null;
         }
 
-        void Add(string key, string titleText, string description, params string[] stepNames)
+        void Add(MissionDefinition d)
         {
-            var m = new Mission { Key = key, Title = titleText, Description = description };
+            var m = new Mission { Key = d.key, TitleFr = d.title, DescriptionFr = d.description, TitleEn = d.titleEn, DescriptionEn = d.descriptionEn };
+            var stepNames = d.steps;
             foreach (var n in stepNames)
             {
                 var p = Place(n);
@@ -105,7 +111,7 @@ namespace MapsGame
             missions.Clear();
             foreach (var d in definitions)
                 if (d != null && d.steps != null && d.steps.Length >= 2)
-                    Add(d.key, d.title, d.description, d.steps);
+                    Add(d);
         }
 
         string RecordKey(string key) => cityId == "VieuxLille" ? "mission_best_" + key : $"mission_best_{cityId}_{key}";
@@ -131,16 +137,16 @@ namespace MapsGame
                     break;
                 case State.Running:
                     elapsed += Time.deltaTime;
-                    if (kb.escapeKey.wasPressedThisFrame) { Finish(false, "Mission abandonnée"); break; }
+                    if (kb.escapeKey.wasPressedThisFrame) { Finish(false, Loc.T("Mission abandoned", "Mission abandonnée")); break; }
                     var target = current.Steps[step].position;
-                    var p = car.transform.position;
+                    var p = PlayerFocus.Current(car).position;
                     if (new Vector2(p.x - target.x, p.z - target.z).magnitude < reachRadius)
                     {
                         step++;
                         if (step >= current.Steps.Count) Finish(true, null);
                         else PlaceBeacon();
                     }
-                    else if (elapsed > current.TimeLimit) Finish(false, "Temps écoulé");
+                    else if (elapsed > current.TimeLimit) Finish(false, Loc.T("Time's up", "Temps écoulé"));
                     break;
                 case State.Result:
                     resultTimer -= Time.deltaTime;
@@ -152,6 +158,7 @@ namespace MapsGame
 
         void StartMission(Mission m)
         {
+            PlayerFocus.ForceInCar();
             current = m;
             elapsed = 0f;
             step = 1;
@@ -181,15 +188,15 @@ namespace MapsGame
                 float best = PlayerPrefs.GetFloat(key, float.MaxValue);
                 bool record = elapsed < best;
                 if (record) { PlayerPrefs.SetFloat(key, elapsed); PlayerPrefs.Save(); }
-                resultTitle = record ? "Nouveau record !" : "Mission réussie";
-                resultText = $"{current.Title}\nTemps : {FormatTime(elapsed)}" +
-                             (record ? "" : $"   (record : {FormatTime(best)})") +
-                             $"\nTemps restant : {FormatTime(current.TimeLimit - elapsed)}";
+                resultTitle = record ? Loc.T("New record!", "Nouveau record !") : Loc.T("Mission complete", "Mission réussie");
+                resultText = $"{current.Title}\n{Loc.T("Time", "Temps")} : {FormatTime(elapsed)}" +
+                             (record ? "" : $"   ({Loc.T("best", "record")} : {FormatTime(best)})") +
+                             $"\n{Loc.T("Time left", "Temps restant")} : {FormatTime(current.TimeLimit - elapsed)}";
             }
             else
             {
                 resultTitle = reason;
-                resultText = current.Title + "\nTab pour réessayer depuis la liste des missions.";
+                resultText = current.Title + "\n" + Loc.T("Press Tab to try again from the mission list.", "Tab pour réessayer depuis la liste des missions.");
             }
         }
 
@@ -231,29 +238,29 @@ namespace MapsGame
 
             if (state == State.Idle)
             {
-                GUI.Label(new Rect(cx - 200, 12, 400, 24), "Tab : missions", text);
+                GUI.Label(new Rect(cx - 200, 12, 400, 24), Loc.T("Tab: missions", "Tab : missions"), text);
             }
             else if (state == State.Menu)
             {
                 float w = 620, h = 90 + missions.Count * 62;
                 var r = new Rect(cx - w / 2, Screen.height / 2f - h / 2, w, h);
                 GUI.Box(r, GUIContent.none, box);
-                GUI.Label(new Rect(r.x, r.y + 14, w, 32), "Missions dans " + districtLabel, title);
+                GUI.Label(new Rect(r.x, r.y + 14, w, 32), Loc.T("Missions in " + districtLabelEn, "Missions dans " + districtLabel), title);
                 for (int i = 0; i < missions.Count; i++)
                 {
                     var m = missions[i];
                     float best = PlayerPrefs.GetFloat(RecordKey(m.Key), -1f);
-                    string rec = best > 0f ? $"   record {FormatTime(best)}" : "";
+                    string rec = best > 0f ? $"   {Loc.T("best", "record")} {FormatTime(best)}" : "";
                     GUI.Label(new Rect(r.x + 24, r.y + 60 + i * 62, w - 48, 60),
                         $"<b>{i + 1}. {m.Title}</b>   <color=#ffd34d>{FormatTime(m.TimeLimit)}</color><color=#9fe08f>{rec}</color>\n<size=13>{m.Description}</size>",
                         small);
                 }
-                GUI.Label(new Rect(r.x, r.yMax - 28, w, 24), "Touches 1 à " + Mathf.Min(9, missions.Count) + " pour lancer · Échap pour fermer", text);
+                GUI.Label(new Rect(r.x, r.yMax - 28, w, 24), Loc.T("Keys 1 to " + Mathf.Min(9, missions.Count) + " to start · Esc to close", "Touches 1 à " + Mathf.Min(9, missions.Count) + " pour lancer · Échap pour fermer"), text);
             }
             else if (state == State.Running)
             {
                 var target = current.Steps[step];
-                var p = car.transform.position;
+                var p = PlayerFocus.Current(car).position;
                 float dist = new Vector2(p.x - target.position.x, p.z - target.position.z).magnitude;
                 float left = current.TimeLimit - elapsed;
 
@@ -265,7 +272,7 @@ namespace MapsGame
                 GUI.Label(new Rect(r.x, r.y + 28, r.width, 44), FormatTime(left), big);
                 big.normal.textColor = c;
                 GUI.Label(new Rect(r.x, r.y + 76, r.width, 40),
-                    $"Étape {step}/{current.Steps.Count - 1} : {target.name}  ({dist:0} m)", text);
+                    $"{Loc.T("Stop", "Étape")} {step}/{current.Steps.Count - 1} : {target.name}  ({dist:0} m)", text);
 
                 // Flèche de direction relative à la caméra
                 var cam = Camera.main;

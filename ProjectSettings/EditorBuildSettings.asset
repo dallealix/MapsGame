@@ -14,6 +14,12 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Montmartre.unity
     guid: 973bb4adf88ee2a43826f6a4528f6651
+  - enabled: 1
+    path: Assets/Scenes/Manhattan.unity
+    guid: 0b65d7837cff5144bb7a6ba58bb4c8a7
+  - enabled: 1
+    path: Assets/Scenes/SanFrancisco.unity
+    guid: b1f8f5537062a8648adae85a0ac43837
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

@@ -93,7 +93,7 @@ namespace MapsGame
                 style = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
                 style.normal.textColor = new Color(0.6f, 0.85f, 1f);
             }
-            GUI.Label(new Rect(0, Screen.height * 0.35f, Screen.width, 60), "Plouf ! Retour sur le quai", style);
+            GUI.Label(new Rect(0, Screen.height * 0.35f, Screen.width, 60), Loc.T("Splash! Back to the quay", "Plouf ! Retour sur le quai"), style);
         }
     }
 }

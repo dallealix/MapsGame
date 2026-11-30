@@ -45,7 +45,8 @@ namespace MapsGame
             var rect = new Rect(16f, Screen.height - size - 40f, size, size);
             GUI.DrawTexture(new Rect(rect.x - 3, rect.y - 3, rect.width + 6, rect.height + 6), frame);
 
-            var p = car.transform.position;
+            var player = PlayerFocus.Current(car);
+            var p = player.position;
             var center = new Vector2((p.x - worldMin.x) / worldSize, (p.z - worldMin.y) / worldSize);
             float r = radius / worldSize;
             GUI.DrawTextureWithTexCoords(rect, mapTexture, new Rect(center.x - r, center.y - r, 2 * r, 2 * r));
@@ -62,7 +63,7 @@ namespace MapsGame
 
             // Voiture (flèche tournée selon le cap)
             var m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(car.transform.eulerAngles.y, rect.center);
+            GUIUtility.RotateAroundPivot(player.eulerAngles.y, rect.center);
             GUI.DrawTexture(new Rect(rect.center.x - 11, rect.center.y - 11, 22, 22), arrow);
             GUI.matrix = m;
         }

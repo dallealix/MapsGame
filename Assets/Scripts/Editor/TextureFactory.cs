@@ -118,6 +118,49 @@ namespace MapsGame.EditorTools
 
         // ------------------------------------------------------------------ Façades
 
+        /// <summary>Mur-rideau de tour (verre et meneaux) : 8 m × 6 m, panneaux de 1,6 m, étages de 3 m.</summary>
+        public static Set CurtainWall(string name, Color glassColor, int seed)
+        {
+            const int W = 1024, H = 768;
+            float pxPerM = W / FacadeTileWidth;
+            var albedo = new Color[W * H];
+            var height = new float[W * H];
+            var emission = new Color[W * H];
+            var warm = new Color(1f, 0.86f, 0.62f);
+            for (int py = 0; py < H; py++)
+            for (int px = 0; px < W; px++)
+            {
+                float xm = px / pxPerM, ym = py / pxPerM;
+                float u = px / (float)W, v = py / (float)H;
+                int col = Mathf.FloorToInt(xm / 1.6f), floor = Mathf.FloorToInt(ym / 3f);
+                float lx = xm - col * 1.6f, fy = ym - floor * 3f;
+                bool mullion = lx < 0.07f;
+                bool spandrel = fy < 0.7f;
+                Color c; float h; float smooth;
+                if (mullion) { c = new Color(0.62f, 0.64f, 0.66f); h = 1f; smooth = 0.6f; }
+                else if (spandrel) { c = Vary(glassColor * 0.55f, Hash(col, floor, seed), 0.15f); h = 0.6f; smooth = 0.8f; }
+                else
+                {
+                    float t = (fy - 0.7f) / 2.3f;
+                    float sky = Fbm(u, v * 0.5f, 2, 3, seed + 3);
+                    c = Color.Lerp(glassColor * 0.7f, glassColor * 1.25f, t * 0.6f + sky * 0.4f);
+                    h = 0.2f; smooth = 0.96f;
+                    if (Hash(col, floor, seed + 9) > 0.55f) emission[py * W + px] = warm * (0.7f + 0.3f * Hash(col, floor, seed + 2));
+                }
+                if (fy < 0.05f) { c = new Color(0.55f, 0.57f, 0.6f); h = 1f; }
+                c.a = smooth;
+                albedo[py * W + px] = c;
+                height[py * W + px] = h;
+                if (emission[py * W + px].a == 0f) emission[py * W + px] = Color.black;
+            }
+            return new Set
+            {
+                Albedo = Save(name + "_A", W, H, albedo, false),
+                Normal = Save(name + "_N", W, H, NormalsFromHeight(height, W, H, 3f), true),
+                Emission = Save(name + "_E", W, H, emission, false),
+            };
+        }
+
         public static Set Facade(string name, Wall kind, Color baseColor, int seed)
         {
             const int W = 1024, H = 768; // 8 m × 6 m

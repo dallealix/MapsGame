@@ -23,6 +23,8 @@ namespace MapsGame
 
         [Header("Moteur et freins")]
         public float motorTorque = 1000f;      // par roue arrière, en N·m
+        [Tooltip("Transmission intégrale : part du couple envoyée aussi aux roues avant (rues très raides de San Francisco, Montmartre).")]
+        [Range(0f, 1f)] public float frontTorqueShare = 0.7f;
         public float brakeTorque = 3500f;      // par roue
         public float handbrakeTorque = 8000f;  // roues arrière
         public float maxSpeedKmh = 140f;
@@ -79,6 +81,14 @@ namespace MapsGame
 
         /// <summary>Pilotage par script (tests automatiques, IA, replays) à la place du clavier.</summary>
         [System.NonSerialized] public bool externalInput;
+
+        /// <summary>Rend la main au clavier.</summary>
+        public void ReleaseInput()
+        {
+            externalInput = false;
+            throttleInput = brakeInput = steerInput = 0f;
+            handbrake = false;
+        }
 
         public void SetInput(float throttle, float brake, float steer, bool handbrakeOn)
         {
@@ -184,6 +194,8 @@ namespace MapsGame
 
             rearLeft.motorTorque = TractionControl(rearLeft, motor);
             rearRight.motorTorque = TractionControl(rearRight, motor);
+            frontLeft.motorTorque = TractionControl(frontLeft, motor * frontTorqueShare);
+            frontRight.motorTorque = TractionControl(frontRight, motor * frontTorqueShare);
             frontLeft.brakeTorque = brake;
             frontRight.brakeTorque = brake;
 

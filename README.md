@@ -5,6 +5,10 @@ de deux quartiers, générés à partir d'OpenStreetMap et des données de l'IGN
 
 - **Lille · Vieux-Lille** : rues pavées, brique flamande, ponts et parking souterrain de la Grand'Place.
 - **Paris · Montmartre** : la Butte (90 m de dénivelé), le Sacré-Cœur, la place du Tertre, les moulins, Pigalle.
+- **New York · Manhattan (Midtown)** : Times Square, Empire State Building, Bryant Park, Grand Central, Chrysler Building.
+- **San Francisco · Russian Hill et Nob Hill** : rues très raides, Lombard Street, Grace Cathedral, tunnel de Broadway.
+
+Interface en anglais par défaut, français en option (bouton « Language » dans le menu principal et la pause).
 
 ## Démarrer
 
@@ -31,6 +35,7 @@ de deux quartiers, générés à partir d'OpenStreetMap et des données de l'IGN
 | N | passer au jour ou à la nuit |
 | H | afficher ou masquer l'aide |
 | Échap | pause et retour au menu principal |
+| F | sortir de la voiture / y remonter (à pied : Maj pour courir, Espace pour sauter, clic droit + souris pour regarder) |
 
 ## Contenu
 
@@ -57,10 +62,13 @@ Chaque ville a son dossier `Assets/MapData/<ville>/` :
 - `ign_batiments.json` : bâtiments BD TOPO avec hauteur mesurée.
 - `relief_rgealti.bil` : relief RGE ALTI (grille float32, environ 2 m par pixel).
 
+Hors de France, le relief vient des tuiles Mapzen Terrain (AWS Open Data) et les hauteurs des bâtiments d'OpenStreetMap
+(y compris les parties de gratte-ciel `building:part`).
+
 Les zones, lieux, missions et palettes sont définis dans `Assets/Scripts/Editor/CityCatalog.cs` ; une nouvelle ville
 s'ajoute en y décrivant sa zone, puis **MapsGame › Télécharger les données**.
 
-© contributeurs OpenStreetMap, données sous licence ODbL. © IGN BD TOPO et RGE ALTI, Licence Ouverte Etalab 2.0.
+© contributeurs OpenStreetMap, données sous licence ODbL. © IGN BD TOPO et RGE ALTI, Licence Ouverte Etalab 2.0. Relief hors de France : Mapzen Terrain Tiles (AWS Open Data).
 
 ## Organisation du code
 

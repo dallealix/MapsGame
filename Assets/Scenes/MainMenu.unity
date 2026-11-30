@@ -119,7 +119,7 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &1147745264
+--- !u!1 &1057350529
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,69 +127,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1147745266}
-  - component: {fileID: 1147745265}
-  m_Layer: 0
-  m_Name: Menu principal
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1147745265
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1147745264}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 79d2b7383df18a84f85cb7c4d950b294, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MapsGame.MainMenu
-  gameTitle: MapsGame
-  tagline: Conduire dans les vrais quartiers de France
-  cities:
-  - cityName: Lille
-    districtName: Vieux-Lille
-    description: "Rues pav\xE9es, fa\xE7ades de brique flamande, la Grand'Place et
-      la Vieille Bourse. Un quartier presque plat, avec ses ponts et le parking sous
-      la Grand'Place."
-    sceneName: VieuxLille
-    preview: {fileID: 2800000, guid: 5b969465150f394498bec5b4cde1ee64, type: 3}
-  - cityName: Paris
-    districtName: Montmartre
-    description: "La Butte et ses rues en pente, le Sacr\xE9-C\u0153ur, la place
-      du Tertre, les moulins et Pigalle. 90 m de d\xE9nivel\xE9 et des escaliers
-      \xE0 contourner."
-    sceneName: Montmartre
-    preview: {fileID: 2800000, guid: 433860f3f5f6b89459a218c2d433b273, type: 3}
---- !u!4 &1147745266
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1147745264}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1774175738
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1774175740}
-  - component: {fileID: 1774175739}
+  - component: {fileID: 1057350531}
+  - component: {fileID: 1057350530}
   m_Layer: 0
   m_Name: Camera
   m_TagString: MainCamera
@@ -197,13 +136,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!20 &1774175739
+--- !u!20 &1057350530
 Camera:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1774175738}
+  m_GameObject: {fileID: 1057350529}
   m_Enabled: 1
   serializedVersion: 2
   m_ClearFlags: 2
@@ -248,13 +187,99 @@ Camera:
   m_OcclusionCulling: 1
   m_StereoConvergence: 10
   m_StereoSeparation: 0.022
---- !u!4 &1774175740
+--- !u!4 &1057350531
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1774175738}
+  m_GameObject: {fileID: 1057350529}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1556034683
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1556034685}
+  - component: {fileID: 1556034684}
+  m_Layer: 0
+  m_Name: Menu principal
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1556034684
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1556034683}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 79d2b7383df18a84f85cb7c4d950b294, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MapsGame.MainMenu
+  gameTitle: MapsGame
+  tagline: Conduire dans de vrais quartiers
+  taglineEn: Drive through real neighbourhoods
+  cities:
+  - cityName: Lille
+    districtName: Vieux-Lille
+    description: "Rues pav\xE9es, fa\xE7ades de brique flamande, la Grand'Place et
+      la Vieille Bourse. Un quartier presque plat, avec ses ponts et le parking sous
+      la Grand'Place."
+    descriptionEn: Cobbled streets, Flemish brick facades, the Grand'Place and the
+      Vieille Bourse. A mostly flat old town, with its bridges and the car park under
+      the Grand'Place.
+    sceneName: VieuxLille
+    preview: {fileID: 2800000, guid: 5b969465150f394498bec5b4cde1ee64, type: 3}
+  - cityName: Paris
+    districtName: Montmartre
+    description: "La Butte et ses rues en pente, le Sacr\xE9-C\u0153ur, la place
+      du Tertre, les moulins et Pigalle. 90 m de d\xE9nivel\xE9 et des escaliers
+      \xE0 contourner."
+    descriptionEn: "The hill and its steep streets, the Sacr\xE9-C\u0153ur, place
+      du Tertre, the windmills and Pigalle. 90 m of climb and stairways to drive
+      around."
+    sceneName: Montmartre
+    preview: {fileID: 2800000, guid: 433860f3f5f6b89459a218c2d433b273, type: 3}
+  - cityName: New York
+    districtName: "Manhattan \xB7 Midtown"
+    description: 'Le quadrillage de Midtown entre les gratte-ciel : Times Square,
+      l''Empire State Building, Bryant Park, Grand Central et le Chrysler Building.'
+    descriptionEn: 'The Midtown grid between the skyscrapers: Times Square, the Empire
+      State Building, Bryant Park, Grand Central and the Chrysler Building.'
+    sceneName: Manhattan
+    preview: {fileID: 2800000, guid: 553c163296f46cc4ea58e2dc8caa7430, type: 3}
+  - cityName: San Francisco
+    districtName: "Russian Hill \xB7 Nob Hill"
+    description: "Deux collines voisines aux rues tr\xE8s raides : la c\xE9l\xE8bre
+      rue en lacets de Lombard Street, Grace Cathedral, les grands h\xF4tels de Nob
+      Hill et le tunnel de Broadway."
+    descriptionEn: 'Two neighbouring hills with very steep streets: the famous crooked
+      Lombard Street, Grace Cathedral, the grand Nob Hill hotels and the Broadway
+      Tunnel.'
+    sceneName: SanFrancisco
+    preview: {fileID: 2800000, guid: 449318bb01be47845bcb41de75125cba, type: 3}
+--- !u!4 &1556034685
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1556034683}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -267,5 +292,5 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
-  - {fileID: 1774175740}
-  - {fileID: 1147745266}
+  - {fileID: 1057350531}
+  - {fileID: 1556034685}

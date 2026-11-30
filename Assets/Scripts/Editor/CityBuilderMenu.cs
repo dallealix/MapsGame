@@ -34,6 +34,12 @@ namespace MapsGame.EditorTools
         [MenuItem("MapsGame/Construire la ville/Paris - Montmartre", priority = 21)]
         static void BuildMontmartreMenu() { if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) BuildScene("Montmartre"); }
 
+        [MenuItem("MapsGame/Construire la ville/New York - Manhattan", priority = 22)]
+        static void BuildManhattanMenu() { if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) BuildScene("Manhattan"); }
+
+        [MenuItem("MapsGame/Construire la ville/San Francisco - Russian Hill et Nob Hill", priority = 23)]
+        static void BuildSanFranciscoMenu() { if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) BuildScene("SanFrancisco"); }
+
         [MenuItem("MapsGame/Construire le menu principal", priority = 30)]
         static void BuildMainMenuMenu() { if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) BuildMainMenu(); }
 
@@ -43,12 +49,18 @@ namespace MapsGame.EditorTools
         [MenuItem("MapsGame/Télécharger les données/Paris - Montmartre", priority = 41)]
         static void DownloadMontmartre() => DownloadData(CityCatalog.Montmartre);
 
+        [MenuItem("MapsGame/Télécharger les données/New York - Manhattan", priority = 42)]
+        static void DownloadManhattan() => DownloadData(CityCatalog.Manhattan);
+
+        [MenuItem("MapsGame/Télécharger les données/San Francisco - Russian Hill et Nob Hill", priority = 43)]
+        static void DownloadSanFrancisco() => DownloadData(CityCatalog.SanFrancisco);
+
         [MenuItem("MapsGame/Régénérer les textures procédurales", priority = 50)]
         static void RegenerateTextures()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             BuildScene("VieuxLille", true);
-            BuildScene("Montmartre");
+            foreach (var c in CityCatalog.All) if (c.Id != "VieuxLille") BuildScene(c.Id);
             BuildMainMenu();
         }
 
@@ -82,14 +94,75 @@ namespace MapsGame.EditorTools
             Directory.CreateDirectory(Path.Combine(Application.dataPath, "MapData", c.Id));
             bool ok = Download("OpenStreetMap (Overpass)", "https://overpass-api.de/api/interpreter",
                 "data=" + UnityWebRequest.EscapeURL(OverpassQuery(c)), GeneratedAssets.DataPath(c, CityGenerator.OsmFile));
-            string ignUrl = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
-                            "&TYPENAMES=BDTOPO_V3:batiment&OUTPUTFORMAT=application/json&COUNT=10000" +
-                            $"&BBOX={Bbox(c)},urn:ogc:def:crs:EPSG::4326";
-            ok &= Download("IGN BD TOPO", ignUrl, null, GeneratedAssets.DataPath(c, CityGenerator.IgnFile));
-            ok &= Download("Relief IGN RGE ALTI", Heightmap.WmsUrl, null, GeneratedAssets.DataPath(c, Heightmap.File));
+            if (c.InFrance)
+            {
+                string ignUrl = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
+                                "&TYPENAMES=BDTOPO_V3:batiment&OUTPUTFORMAT=application/json&COUNT=10000" +
+                                $"&BBOX={Bbox(c)},urn:ogc:def:crs:EPSG::4326";
+                ok &= Download("IGN BD TOPO", ignUrl, null, GeneratedAssets.DataPath(c, CityGenerator.IgnFile));
+                ok &= Download("Relief IGN RGE ALTI", Heightmap.WmsUrl, null, GeneratedAssets.DataPath(c, Heightmap.File));
+            }
+            else ok &= DownloadTerrarium(c, GeneratedAssets.DataPath(c, Heightmap.File));
             AssetDatabase.Refresh();
             Debug.Log(ok ? $"[MapsGame] Données de {c.DistrictName} téléchargées." : "[MapsGame] Échec d'un téléchargement, voir la console.");
             return ok;
+        }
+
+        /// <summary>
+        /// Relief hors de France : tuiles « Terrarium » de Mapzen (AWS Open Data, monde entier), niveau 15,
+        /// rééchantillonnées sur la grille de la ville et enregistrées au même format que le RGE ALTI.
+        /// </summary>
+        static bool DownloadTerrarium(CityDefinition c, string dest)
+        {
+            const int z = 15;
+            double n = 1 << z;
+            double PxX(double lon) => (lon + 180.0) / 360.0 * n * 256.0;
+            double PxY(double lat) { double r = lat * System.Math.PI / 180.0; return (1 - System.Math.Log(System.Math.Tan(r) + 1 / System.Math.Cos(r)) / System.Math.PI) / 2 * n * 256.0; }
+            var tiles = new System.Collections.Generic.Dictionary<(int, int), float[]>();
+            float Sample(int x, int y)
+            {
+                var k = (x >> 8, y >> 8);
+                if (!tiles.TryGetValue(k, out var t))
+                {
+                    string url = $"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{k.Item1}/{k.Item2}.png";
+                    string tmp = Path.Combine(Path.GetTempPath(), $"terrarium_{k.Item1}_{k.Item2}.png");
+                    t = new float[256 * 256];
+                    if (Download($"Relief (tuile {k.Item1},{k.Item2})", url, null, tmp))
+                    {
+                        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                        tex.LoadImage(File.ReadAllBytes(tmp));
+                        var px = tex.GetPixels32();
+                        for (int yy = 0; yy < 256; yy++)
+                        for (int xx = 0; xx < 256; xx++)
+                        {
+                            var p = px[(255 - yy) * 256 + xx]; // Unity : ligne 0 en bas
+                            t[yy * 256 + xx] = p.r * 256f + p.g + p.b / 256f - 32768f;
+                        }
+                        Object.DestroyImmediate(tex);
+                    }
+                    tiles[k] = t;
+                }
+                return t[(y & 255) * 256 + (x & 255)];
+            }
+
+            int W = c.DemWidth, Hh = c.DemHeight;
+            var bytes = new byte[W * Hh * 4];
+            for (int row = 0; row < Hh; row++)
+            {
+                double lat = c.DemNorth - (row + 0.5) / Hh * (c.DemNorth - c.DemSouth);
+                for (int col = 0; col < W; col++)
+                {
+                    double lon = c.DemWest + (col + 0.5) / W * (c.DemEast - c.DemWest);
+                    double x = PxX(lon) - 0.5, y = PxY(lat) - 0.5;
+                    int x0 = (int)System.Math.Floor(x), y0 = (int)System.Math.Floor(y);
+                    float fx = (float)(x - x0), fy = (float)(y - y0);
+                    float v = Mathf.Lerp(Mathf.Lerp(Sample(x0, y0), Sample(x0 + 1, y0), fx), Mathf.Lerp(Sample(x0, y0 + 1), Sample(x0 + 1, y0 + 1), fx), fy);
+                    System.Buffer.BlockCopy(System.BitConverter.GetBytes(v), 0, bytes, (row * W + col) * 4, 4);
+                }
+            }
+            File.WriteAllBytes(dest, bytes);
+            Debug.Log($"[MapsGame] Relief Terrarium : {tiles.Count} tuiles");
+            return true;
         }
 
         /// <summary>Téléchargement avec nouvelles tentatives (le serveur Overpass public est souvent saturé).</summary>
@@ -158,6 +231,7 @@ namespace MapsGame.EditorTools
             info.cityId = def.Id;
             info.cityName = def.CityName;
             info.districtName = def.DistrictName;
+            info.inFrance = def.InFrance;
             info.south = def.South; info.west = def.West; info.north = def.North; info.east = def.East;
             info.originLat = def.OriginLat; info.originLon = def.OriginLon;
 
@@ -236,6 +310,7 @@ namespace MapsGame.EditorTools
             missions.definitions = def.Missions;
             missions.cityId = def.Id;
             missions.districtLabel = def.DistrictLabel;
+            missions.districtLabelEn = def.DistrictLabelEn;
             missions.beaconMaterial = MaterialLibrary.TransparentUnlit("Balise_Mission", new Color(1f, 0.8f, 0.1f, 0.28f));
             var minimap = hudGo.AddComponent<Minimap>();
             minimap.mapTexture = map;
@@ -243,6 +318,9 @@ namespace MapsGame.EditorTools
             minimap.worldSize = mapSize;
             minimap.car = ctrl;
             minimap.missions = missions;
+            var focus = hudGo.AddComponent<PlayerFocus>();
+            focus.car = ctrl;
+            focus.followCamera = follow;
 
             Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes"));
             EditorSceneManager.SaveScene(scene, def.ScenePath);
@@ -278,6 +356,7 @@ namespace MapsGame.EditorTools
                 cityName = c.CityName,
                 districtName = c.DistrictName,
                 description = c.Description,
+                descriptionEn = c.DescriptionEn,
                 sceneName = c.Id,
                 preview = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TextureFactory.Folder}/Apercu_{c.Id}.png"),
             }).ToArray();

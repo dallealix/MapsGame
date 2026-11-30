@@ -9,6 +9,8 @@ namespace MapsGame
         public string cityId = "VieuxLille";
         public string cityName = "Lille";
         public string districtName = "Vieux-Lille";
+        [Tooltip("Données IGN (France) ou mondiales, pour les mentions des sources.")]
+        public bool inFrance = true;
         public double south, west, north, east, originLat, originLon;
 
         public static CityInfo Current { get; private set; }
