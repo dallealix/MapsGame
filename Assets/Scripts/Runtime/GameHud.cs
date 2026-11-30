@@ -78,14 +78,14 @@ namespace MapsGame
                 bool onFoot = PlayerFocus.OnFoot;
                 string help = Loc.IsFrench
                     ? (onFoot
-                        ? "Z / ↑  avancer · S / ↓  reculer\nQ D / ← →  tourner\nMaj  courir · Espace  sauter\nClic droit + souris  regarder\nF  remonter dans la voiture\n"
+                        ? "Z / ↑  avancer · S / ↓  reculer\nQ D / ← →  tourner\nMaj  courir · Espace  sauter\nF  remonter dans la voiture\n"
                         : "Z / ↑  accélérer\nS / ↓  freiner, reculer\nQ D / ← →  tourner\nEspace  frein à main\nR  remettre sur les roues\nRetour arrière  revenir au départ\nF  descendre de la voiture\n") +
-                      "Tab  missions · Échap  pause\nL  phares · M  grande carte\nT  accélérer le temps · N  jour / nuit\nH  masquer l'aide"
+                      "Clic droit + souris  regarder autour · molette  zoom\nTab  missions · Échap  pause\nL  phares · M  grande carte\nT  accélérer le temps · N  jour / nuit\nH  masquer l'aide"
                     : (onFoot
-                        ? "W / ↑  walk · S / ↓  back\nA D / ← →  turn\nShift  run · Space  jump\nRight click + mouse  look\nF  get back in the car\n"
+                        ? "W / ↑  walk · S / ↓  back\nA D / ← →  turn\nShift  run · Space  jump\nF  get back in the car\n"
                         : "W / ↑  accelerate\nS / ↓  brake, reverse\nA D / ← →  steer\nSpace  handbrake\nR  flip the car back\nBackspace  back to start\nF  get out of the car\n") +
-                      "Tab  missions · Esc  pause\nL  headlights · M  big map\nT  speed up time · N  day / night\nH  hide help";
-                UiKit.Shadowed(new Rect(16, 12, 380, 250), help, textStyle);
+                      "Right click + mouse  look around · wheel  zoom\nTab  missions · Esc  pause\nL  headlights · M  big map\nT  speed up time · N  day / night\nH  hide help";
+                UiKit.Shadowed(new Rect(16, 12, 460, 270), help, textStyle);
             }
 
             UiKit.Shadowed(new Rect(12, Screen.height - 26, 760, 22),

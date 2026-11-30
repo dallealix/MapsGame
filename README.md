@@ -35,6 +35,7 @@ Interface en anglais par défaut, français en option (bouton « Language » dan
 | N | passer au jour ou à la nuit |
 | H | afficher ou masquer l'aide |
 | Échap | pause et retour au menu principal |
+| Clic droit maintenu + souris | tourner la caméra tout autour (et regarder en hauteur) sans changer la trajectoire ; molette : zoom |
 | F | sortir de la voiture / y remonter (à pied : Maj pour courir, Espace pour sauter, clic droit + souris pour regarder) |
 
 ## Contenu

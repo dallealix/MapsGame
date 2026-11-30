@@ -5,7 +5,7 @@ namespace MapsGame
 {
     /// <summary>
     /// Piéton à la troisième personne : Z/S (W/S) avancer/reculer, Q/D (A/D) tourner,
-    /// Maj courir, Espace sauter, clic droit + souris pour tourner la tête.
+    /// Maj courir, Espace sauter (la caméra se tourne au clic droit, voir CarFollowCamera).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class Walker : MonoBehaviour
@@ -53,8 +53,6 @@ namespace MapsGame
                 run = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
                 jump = kb.spaceKey.wasPressedThisFrame;
             }
-            var mouse = Mouse.current;
-            if (mouse != null && mouse.rightButton.isPressed) yaw += mouse.delta.ReadValue().x * mouseSensitivity;
 
             yaw += turn * turnSpeed * Time.deltaTime;
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
